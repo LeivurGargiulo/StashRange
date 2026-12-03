@@ -1,0 +1,346 @@
+package dev.leivur.stashrange.gametest;
+
+import dev.leivur.stashrange.StashRange;
+import dev.leivur.stashrange.data.StashConfig;
+import dev.leivur.stashrange.logic.StashService;
+import dev.leivur.stashrange.net.StashResult;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.entity.FakePlayer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.properties.ChestType;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
+
+/**
+ * Headless dedicated-server test (./gradlew runServerTest). Builds ~200 chests inside 28 blocks, a double chest and
+ * a loot-table chest, runs stack and restock through the real handler and checks conservation, locked slots,
+ * loot-table skipping and timing. Exits 0 on success, 1 on failure.
+ */
+public class ServerStressTest implements ModInitializer {
+    private static final Item[] TYPES = {Items.STONE, Items.DIRT, Items.COBBLESTONE, Items.OAK_LOG, Items.SAND,
+            Items.GRAVEL, Items.COAL, Items.IRON_INGOT, Items.DIAMOND, Items.BREAD, Items.OAK_PLANKS};
+
+    private int ticks;
+    private int stage;
+    private ServerPlayer player;
+    private ServerLevel level;
+    private final List<BlockPos> chestPositions = new ArrayList<>();
+    private BlockPos lootChest;
+    private BlockPos doubleLeft;
+    private BlockPos center;
+    private BlockPos furnacePos;
+    private String furnaceBefore;
+    private Map<String, Long> before;
+    private boolean failed;
+
+    @Override
+    public void onInitialize() {
+        if (!Boolean.getBoolean("stashrange.servertest")) return;
+        ServerTickEvents.END_SERVER_TICK.register(this::tick);
+    }
+
+    private void tick(MinecraftServer server) {
+        ticks++;
+        try {
+            if (ticks == 40) setup(server);
+            else if (stage == 1 && ticks == 45) stackRun();
+            else if (stage == 2 && ticks == 70) restockRun();
+            else if (stage == 3 && ticks == 80) fuzz();
+            else if (stage == 4 && ticks == 85) finish();
+        } catch (Throwable t) {
+            t.printStackTrace();
+            fail("exception " + t);
+            finish();
+        }
+    }
+
+    private void setup(MinecraftServer server) {
+        level = server.overworld();
+        int x = 1000, z = 1000;
+        level.setChunkForced(x >> 4, z >> 4, true);
+        level.getChunk(x >> 4, z >> 4);
+        center = new BlockPos(x, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z), z);
+        player = FakePlayer.get(level);
+        player.setPos(center.getX() + 0.5, center.getY(), center.getZ() + 0.5);
+
+        int half = 28;
+        for (int cx = (x - half - 2) >> 4; cx <= (x + half + 2) >> 4; cx++)
+            for (int cz = (z - half - 2) >> 4; cz <= (z + half + 2) >> 4; cz++) {
+                level.setChunkForced(cx, cz, true);
+                level.getChunk(cx, cz);
+            }
+        Random rnd = new Random(7);
+        for (int dx = -half + 1; dx < half; dx += 4)
+            for (int dz = -half + 1; dz < half; dz += 4) {
+                BlockPos pos = center.offset(dx, 1, dz);
+                if (Math.abs(dx) < 2 && Math.abs(dz) < 2) continue;
+                level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), 2);
+                level.setBlock(pos, Blocks.CHEST.defaultBlockState(), 2);
+                fill(pos, rnd);
+                chestPositions.add(pos);
+            }
+        // double chest 3 blocks from the player
+        doubleLeft = center.offset(3, 1, 0);
+        BlockPos doubleRight = doubleLeft.east();
+        level.setBlock(doubleLeft.above(), Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(doubleRight.above(), Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(doubleLeft, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.LEFT), 2);
+        level.setBlock(doubleRight, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.RIGHT), 2);
+        ((Container) level.getBlockEntity(doubleLeft)).setItem(0, new ItemStack(Items.STONE, 1));
+        ((Container) level.getBlockEntity(doubleRight)).setItem(0, new ItemStack(Items.DIRT, 1));
+        chestPositions.add(doubleLeft);
+        chestPositions.add(doubleRight);
+        // loot-table chest right next to the player: must never be touched
+        lootChest = center.offset(0, 1, 2);
+        level.setBlock(lootChest.above(), Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(lootChest, Blocks.CHEST.defaultBlockState(), 2);
+        var lootBe = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(lootChest);
+        // items first: setItem/getItem on a loot chest would unpack (and clear) the loot table
+        lootBe.setItem(0, new ItemStack(Items.STONE, 5)); // would be a stack target if not skipped
+        lootBe.setLootTable(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,
+                net.minecraft.resources.Identifier.withDefaultNamespace("chests/simple_dungeon")), 1L);
+
+        var inv = player.getInventory();
+        inv.clearContent();
+        for (int i = 9; i < 36; i++) inv.setItem(i, new ItemStack(TYPES[i % TYPES.length], 1 + rnd.nextInt(64)));
+        inv.setItem(9, new ItemStack(Items.STONE, 40)); // locked
+        inv.setItem(0, new ItemStack(Items.BREAD, 5)); // restock target
+        inv.setItem(1, new ItemStack(Items.DIAMOND, 7)); // hotbar: not stacked by default
+        before = count();
+        log("setup: " + chestPositions.size() + " chests, items=" + total(before));
+        stage = 1;
+    }
+
+    private void fill(BlockPos pos, Random rnd) {
+        Container c = (Container) level.getBlockEntity(pos);
+        int stacks = 2 + rnd.nextInt(4);
+        for (int i = 0; i < stacks; i++)
+            c.setItem(rnd.nextInt(c.getContainerSize()), new ItemStack(TYPES[rnd.nextInt(TYPES.length)], 1 + rnd.nextInt(64)));
+    }
+
+    private void stackRun() {
+        long playerBefore = playerItems();
+        long t0 = System.nanoTime();
+        StashResult r = StashRange.handle(player, StashService.STACK, 1L << 9, "");
+        long micros = (System.nanoTime() - t0) / 1000;
+        log("stack: moved=" + r.itemsMoved() + " containers=" + r.containers() + " in " + micros + " us");
+        check(r.itemsMoved() > 0, "stack moved nothing");
+        check(playerBefore - playerItems() == r.itemsMoved(), "player lost " + (playerBefore - playerItems()) + " but result says " + r.itemsMoved());
+        check(player.getInventory().getItem(9).getCount() == 40, "locked slot 9 was touched");
+        check(player.getInventory().getItem(1).getCount() == 7, "hotbar slot was stacked despite stackHotbar=false");
+        check(level.getBlockEntity(lootChest) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity lc && lc.getLootTable() != null, "loot chest was opened/modified");
+        check(count().equals(before), "items not conserved after stack: " + diff(before, count()));
+        check(micros < 50_000, "stack took too long: " + micros + " us");
+        // one moved into the double chest must still sum properly
+        stage = 2;
+    }
+
+    private void restockRun() {
+        long breadBefore = player.getInventory().getItem(0).getCount();
+        long t0 = System.nanoTime();
+        StashResult r = StashRange.handle(player, StashService.RESTOCK, 0L, "");
+        long micros = (System.nanoTime() - t0) / 1000;
+        int bread = player.getInventory().getItem(0).getCount();
+        log("restock: moved=" + r.itemsMoved() + " containers=" + r.containers() + " in " + micros + " us; bread " + breadBefore + " -> " + bread);
+        check(r.itemsMoved() > 0, "restock moved nothing");
+        check(bread > breadBefore, "bread was not restocked");
+        check(count().equals(before), "items not conserved after restock: " + diff(before, count()));
+        check(micros < 50_000, "restock took too long: " + micros + " us");
+        stage = 3;
+    }
+
+
+    // ---- fuzz: many random operations, conservation + invariants checked after EVERY one ----
+
+    private ItemStack randomStack(Random rnd) {
+        int kind = rnd.nextInt(8);
+        ItemStack s;
+        switch (kind) {
+            case 0 -> { s = new ItemStack(Items.DIAMOND_PICKAXE); s.setDamageValue(rnd.nextInt(100)); }
+            case 1 -> s = new ItemStack(Items.ENDER_PEARL, 1 + rnd.nextInt(16));
+            case 2 -> { s = new ItemStack(Items.BREAD, 1 + rnd.nextInt(64));
+                s.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("named" + rnd.nextInt(2))); }
+            case 3 -> { s = new ItemStack(Items.SHULKER_BOX);
+                s.set(net.minecraft.core.component.DataComponents.CONTAINER,
+                        net.minecraft.world.item.component.ItemContainerContents.fromItems(List.of(new ItemStack(Items.DIAMOND, 1 + rnd.nextInt(60))))); }
+            default -> s = new ItemStack(TYPES[rnd.nextInt(TYPES.length)], 1 + rnd.nextInt(64));
+        }
+        return s;
+    }
+
+    private void place(BlockPos pos, net.minecraft.world.level.block.state.BlockState state, Random rnd, int stacks, boolean full) {
+        level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(pos, state, 2);
+        Container c = (Container) level.getBlockEntity(pos);
+        for (int i = 0; i < (full ? c.getContainerSize() : stacks); i++)
+            c.setItem(full ? i : rnd.nextInt(c.getContainerSize()), randomStack(rnd));
+        if (!chestPositions.contains(pos)) chestPositions.add(pos); // never list a position twice: count() would double it
+    }
+
+    private void fuzz() {
+        StashConfig.get().cooldownTicks = 0;
+        Random rnd = new Random(1234);
+        place(center.offset(5, 1, 5), Blocks.CHEST.defaultBlockState(), rnd, 0, true);          // completely full chest
+        place(center.offset(-5, 1, 5), Blocks.TRAPPED_CHEST.defaultBlockState(), rnd, 6, false);
+        place(center.offset(5, 1, -5), Blocks.BARREL.defaultBlockState(), rnd, 6, false);
+        place(center.offset(-5, 1, -5), Blocks.SHULKER_BOX.defaultBlockState(), rnd, 5, false);  // placed shulker
+        place(center.offset(-8, 1, 0), Blocks.FURNACE.defaultBlockState(), rnd, 3, false);       // must be ignored
+        BlockPos furnace = center.offset(-8, 1, 0);
+        chestPositions.remove(furnace);
+        furnacePos = furnace;
+        furnaceBefore = furnaceSnapshot();
+        // double chest whose RIGHT half has an unopened loot table: the whole pair must be left alone
+        BlockPos dl = center.offset(0, 1, -6), dr = dl.east();
+        level.setBlock(dl.above(), Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(dr.above(), Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(dl, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.LEFT), 2);
+        level.setBlock(dr, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.RIGHT), 2);
+        var left = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(dl);
+        var right = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(dr);
+        left.setItem(0, new ItemStack(Items.STONE, 3));
+        right.setItem(0, new ItemStack(Items.DIRT, 3));
+        right.setLootTable(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,
+                net.minecraft.resources.Identifier.withDefaultNamespace("chests/simple_dungeon")), 1L);
+
+        var inv = player.getInventory();
+        int ops = 300;
+        long totalMicros = 0;
+        for (int op = 0; op < ops && !failed; op++) {
+            inv.clearContent();
+            for (int i = 0; i < 36; i++) if (rnd.nextInt(3) > 0) inv.setItem(i, randomStack(rnd));
+            if (rnd.nextBoolean()) inv.setItem(40, randomStack(rnd));
+            Map<String, Long> b = count();
+            String dumpB = dump();
+            int mode = rnd.nextInt(2);
+            long locked = rnd.nextLong() & ((1L << 36) - 1);
+            String filter = rnd.nextInt(5) == 0 ? "minecraft:cobblestone" : "";
+            long t0 = System.nanoTime();
+            StashRange.handle(player, mode, locked, filter);
+            totalMicros += (System.nanoTime() - t0) / 1000;
+            Map<String, Long> a = count();
+            if (!a.equals(b)) { log("BEFORE " + dumpB); log("AFTER  " + dump()); fail("op " + op + " mode " + mode + " changed item totals: " + diff(b, a) + " / " + diff(a, b)); break; }
+            checkStackLimits("op " + op);
+        }
+        // per-slot lock check on a controlled case
+        inv.clearContent();
+        inv.setItem(12, new ItemStack(Items.STONE, 33));
+        inv.setItem(13, new ItemStack(Items.STONE, 22));
+        ((Container) level.getBlockEntity(doubleLeft)).setItem(1, new ItemStack(Items.STONE, 1));
+        StashRange.handle(player, StashService.STACK, 1L << 12, "");
+        check(inv.getItem(12).getCount() == 33 && inv.getItem(12).is(Items.STONE), "locked slot 12 changed");
+        check(inv.getItem(13).isEmpty(), "unlocked stone was not stacked");
+
+        // loot-table pair untouched, furnace untouched, no shulker inside the placed shulker
+        check(right.getLootTable() != null, "loot table on double chest half was opened");
+        check(left.getItem(0).getCount() == 3 && left.getItem(0).is(Items.STONE) && left.getItem(1).isEmpty(), "left half of the loot-table pair was modified");
+        check(furnaceSnapshot().equals(furnaceBefore), "furnace was modified");
+        for (BlockPos pos : chestPositions) {
+            if (level.getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity sb) {
+                for (int i = 0; i < sb.getContainerSize(); i++)
+                    check(!BuiltInRegistries.ITEM.getKey(sb.getItem(i).getItem()).getPath().endsWith("shulker_box"), "shulker box inside placed shulker box");
+            }
+        }
+        log("fuzz: " + ops + " ops, avg " + (totalMicros / ops) + " us/op" + (failed ? " (FAILED)" : ", conservation held every time"));
+        stage = 4;
+    }
+
+    private String furnaceSnapshot() {
+        StringBuilder sb = new StringBuilder();
+        if (level.getBlockEntity(furnacePos) instanceof Container fc)
+            for (int i = 0; i < fc.getContainerSize(); i++) sb.append(fc.getItem(i)).append(';');
+        return sb.toString();
+    }
+
+    private String dump() {
+        StringBuilder sb = new StringBuilder("inv:");
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack st = player.getInventory().getItem(i);
+            if (st.is(Items.ENDER_PEARL)) sb.append(" [").append(i).append("]=").append(st.getCount());
+        }
+        for (BlockPos pos : chestPositions) {
+            if (level.getBlockEntity(pos) instanceof Container c) {
+                StringBuilder cs = new StringBuilder();
+                for (int i = 0; i < c.getContainerSize(); i++) if (c.getItem(i).is(Items.ENDER_PEARL)) cs.append(" [").append(i).append("]=").append(c.getItem(i).getCount());
+                if (cs.length() > 0) sb.append(" | ").append(pos.toShortString()).append(cs);
+            }
+        }
+        return sb.toString();
+    }
+
+    private void checkStackLimits(String where) {
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack st = player.getInventory().getItem(i);
+            if (st.getCount() > st.getMaxStackSize()) { fail(where + ": player stack over limit " + st); return; }
+        }
+        for (BlockPos pos : chestPositions) {
+            if (level.getBlockEntity(pos) instanceof Container c)
+                for (int i = 0; i < c.getContainerSize(); i++)
+                    if (c.getItem(i).getCount() > c.getItem(i).getMaxStackSize()) { fail(where + ": chest stack over limit at " + pos); return; }
+        }
+    }
+
+    private void finish() {
+        log(failed ? "FAILED" : "ALL CHECKS PASSED");
+        Runtime.getRuntime().halt(failed ? 1 : 0);
+    }
+
+    private long playerItems() {
+        long n = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) n += player.getInventory().getItem(i).getCount();
+        return n;
+    }
+
+    private Map<String, Long> count() {
+        Map<String, Long> m = new TreeMap<>();
+        for (BlockPos pos : chestPositions) { // not lootChest: reading it would unpack its loot table
+            BlockEntity be = level.getBlockEntity(pos);
+            if (be instanceof Container c) for (int i = 0; i < c.getContainerSize(); i++) add(m, c.getItem(i));
+        }
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) add(m, player.getInventory().getItem(i));
+        return m;
+    }
+
+    private static void add(Map<String, Long> m, ItemStack s) {
+        if (!s.isEmpty()) m.merge(BuiltInRegistries.ITEM.getKey(s.getItem()) + "|" + s.getComponentsPatch(), (long) s.getCount(), Long::sum);
+    }
+
+    private static long total(Map<String, Long> m) {
+        return m.values().stream().mapToLong(Long::longValue).sum();
+    }
+
+    private static String diff(Map<String, Long> a, Map<String, Long> b) {
+        StringBuilder sb = new StringBuilder();
+        for (String k : a.keySet()) if (!a.get(k).equals(b.get(k))) sb.append(k).append(' ').append(a.get(k)).append("->").append(b.get(k)).append("; ");
+        return sb.toString();
+    }
+
+    private void check(boolean ok, String msg) {
+        if (!ok) fail(msg);
+    }
+
+    private void fail(String msg) {
+        failed = true;
+        log("CHECK FAILED: " + msg);
+    }
+
+    private static void log(String s) {
+        System.out.println("[StashRangeTest] " + s);
+    }
+}

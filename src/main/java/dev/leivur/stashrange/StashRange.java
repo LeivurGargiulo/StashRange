@@ -1,0 +1,64 @@
+package dev.leivur.stashrange;
+
+import com.mojang.brigadier.Command;
+import dev.leivur.stashrange.data.StashConfig;
+import dev.leivur.stashrange.logic.StashService;
+import dev.leivur.stashrange.net.StashRequest;
+import dev.leivur.stashrange.net.StashResult;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+public class StashRange implements ModInitializer {
+    public static final String MOD_ID = "stashrange";
+    public static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MOD_ID);
+    private static final Map<UUID, Long> COOLDOWN = new HashMap<>();
+
+    @Override
+    public void onInitialize() {
+        StashConfig.load();
+        PayloadTypeRegistry.serverboundPlay().register(StashRequest.TYPE, StashRequest.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(StashResult.TYPE, StashResult.CODEC);
+
+        ServerPlayNetworking.registerGlobalReceiver(StashRequest.TYPE, (payload, context) ->
+                context.server().execute(() -> handle(context.player(), payload.mode(), payload.lockedMask(), payload.itemId())));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> COOLDOWN.remove(handler.getPlayer().getUUID()));
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, environment) -> {
+            if (!StashConfig.get().commands) return;
+            dispatcher.register(Commands.literal("quickstack").executes(ctx -> {
+                handle(ctx.getSource().getPlayerOrException(), StashService.STACK, 0L, "");
+                return Command.SINGLE_SUCCESS;
+            }));
+            dispatcher.register(Commands.literal("restock").executes(ctx -> {
+                handle(ctx.getSource().getPlayerOrException(), StashService.RESTOCK, 0L, "");
+                return Command.SINGLE_SUCCESS;
+            }));
+        });
+    }
+
+    /** Validates, runs the job, answers with a packet (if the client has the mod) and always an action bar line. */
+    public static StashResult handle(ServerPlayer player, int mode, long lockedMask, String itemId) {
+        if (!player.isAlive() || player.isSpectator() || player.hasDisconnected() || (mode != StashService.STACK && mode != StashService.RESTOCK)) return null;
+        long now = player.level().getGameTime();
+        Long until = COOLDOWN.get(player.getUUID());
+        if (until != null && now < until) return null;
+        COOLDOWN.put(player.getUUID(), now + StashConfig.get().cooldownTicks);
+
+        StashResult result = StashService.run(player, mode, lockedMask, itemId);
+        if (ServerPlayNetworking.canSend(player, StashResult.TYPE)) ServerPlayNetworking.send(player, result);
+        String key = result.itemsMoved() == 0 ? "stashrange.nothing"
+                : mode == StashService.STACK ? "stashrange.stacked" : "stashrange.restocked";
+        player.sendSystemMessage(Component.translatable(key, result.itemsMoved(), result.containers()), true);
+        return result;
+    }
+}

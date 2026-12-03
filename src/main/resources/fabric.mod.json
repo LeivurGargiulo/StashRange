@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "stashrange",
+  "version": "${version}",
+  "name": "StashRange",
+  "description": "Terraria-style quick stack and restock: one keypress, the server moves items between you and chests in a big radius. No menus, no per-chest round trips.",
+  "authors": [
+    "Leivur Gargiulo"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.leivur.stashrange.StashRange"
+    ],
+    "client": [
+      "dev.leivur.stashrange.client.StashRangeClient"
+    ],
+    "modmenu": [
+      "dev.leivur.stashrange.client.ModMenuIntegration"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.3-",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  },
+  "mixins": [
+    "stashrange.mixins.json"
+  ]
+}

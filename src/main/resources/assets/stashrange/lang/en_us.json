@@ -1,0 +1,15 @@
+{
+  "stashrange.nothing": "Nothing to move nearby",
+  "stashrange.stacked": "Stacked %s items into %s containers",
+  "stashrange.restocked": "Restocked %s items from %s containers",
+  "key.stashrange.stack": "Quick stack to nearby chests",
+  "key.stashrange.restock": "Restock from nearby chests",
+  "key.category.stashrange.main": "StashRange",
+  "stashrange.no_server": "StashRange is not installed on this server",
+  "stashrange.options.title": "StashRange options",
+  "stashrange.options.animation": "Flying items: %s",
+  "stashrange.options.clear_locks": "Clear locked slots (%s)",
+  "stashrange.options.help_keys": "Keys: quick stack and restock are in Controls > StashRange (default V and B).",
+  "stashrange.options.help_lock": "Alt+click a slot in your inventory to lock it. Locked slots are never stacked.",
+  "stashrange.options.help_server": "Range, blacklist and container types are set on the server (config/stashrange.json)."
+}
