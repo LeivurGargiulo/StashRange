@@ -1,6 +1,5 @@
 package dev.leivur.stashrange.client;
 
-import dev.leivur.stashrange.logic.StashService;
 import dev.leivur.stashrange.net.StashInfo;
 import dev.leivur.stashrange.net.StashResult;
 import net.minecraft.network.chat.Component;
@@ -27,9 +26,7 @@ public final class ClientState {
     }
 
     public static void setResult(StashResult r) {
-        String key = r.itemsMoved() == 0 ? "stashrange.nothing"
-                : r.mode() == StashService.STACK ? "stashrange.stacked" : "stashrange.restocked";
-        lastResult = Component.translatable(key, r.itemsMoved(), r.containers());
+        lastResult = Component.translatable(r.messageKey(), r.messageArgs());
     }
 
     /** Forgets everything when leaving a world, so a stale server's numbers never show on the next one. */

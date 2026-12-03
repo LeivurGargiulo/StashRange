@@ -9,7 +9,7 @@ Terraria-style **quick stack** and **restock** for Fabric (Minecraft 26.3, Java 
 One keypress sends one packet. The server moves items between your inventory and every nearby container in the same tick — no menus opened, no round trip per chest. Default range is 32 blocks (config, hard cap 64).
 
 - **Quick stack** (`V`): moves items you carry into containers that already hold that item type. Nearest container first.
-- **Restock** (`B`): tops up your non-full stacks from nearby containers.
+- **Restock** (`B`): brings items from nearby containers into your inventory. What exactly depends on the server's `restockMode`: `TOP_UP` only completes stacks you already carry, `FILL` (default) also brings new stacks of items you carry or just stashed (so Quick stack then Restock gives them back), `TAKE_ALL` brings everything that fits. New stacks go to free main-inventory slots, never the hotbar (unless `restockFillHotbar`) or armor.
 - **Works without the client mod** via `/quickstack` and `/restock`.
 - **Alt+click** a slot in your inventory to lock it (red overlay); locked slots are never stacked. Hotbar is never stacked by default.
 - Flying-item particles and a pickup sound show where items went (client mod only).
@@ -22,7 +22,8 @@ One keypress sends one packet. The server moves items between your inventory and
 Skipped on purpose: chests with an unopened loot table, locked/blocked containers, spawn-protected areas, furnaces/hoppers/etc. (only the block entity ids in `containerTypes` count).
 
 ## Config
-- Server: `config/stashrange.json` (`range`, `maxRange`, `cooldownTicks`, `stackHotbar`, `containerTypes`, `blacklist`, `commands`).
+- Server: `config/stashrange.json`: `enabled`, `range`, `maxRange`, `cooldownTicks`, `stackHotbar`, `restockMode`, `restockKeepFreeSlots`, `restockFillHotbar`, `showMessages`, `disabledDimensions`, `containerTypes`, `blacklist`, `commands`.
+- Operators (permission level 2) can change it in game without restarting: `/stashrange show`, `/stashrange get <option>`, `/stashrange set <option> <value>` (saved to the file; lists are comma separated, `none` clears) and `/stashrange reload` (re-reads the file). Connected clients get the new limits right away.
 - Client: `config/stashrange-client.json` (`lockedSlots`, `animation`, `sound`).
 
 ## Development

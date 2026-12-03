@@ -1,5 +1,4 @@
 {
-  "stashrange.nothing": "Nothing to move nearby",
   "stashrange.stacked": "Stacked %s items into %s containers",
   "stashrange.restocked": "Restocked %s items from %s containers",
   "key.stashrange.stack": "Quick stack to nearby chests",
@@ -34,5 +33,11 @@
   "stashrange.options.sound": "Pickup sound: %s",
   "stashrange.options.sound_tip": "Play a sound after a quick stack or restock.",
   "stashrange.options.clear_tip": "Unlock every slot.",
-  "stashrange.options.help_title": "How it works"
+  "stashrange.options.help_title": "How it works",
+  "stashrange.nothing_stack": "Nothing to stack: nothing you carry matches what the nearby containers hold",
+  "stashrange.nothing_restock": "Nothing to restock: no stack of yours can be topped up from nearby containers",
+  "stashrange.no_containers": "No containers within %s blocks",
+  "stashrange.cooldown": "Wait a moment before using it again",
+  "stashrange.disabled": "StashRange is turned off on this server",
+  "stashrange.disabled_here": "StashRange is turned off in this dimension"
 }

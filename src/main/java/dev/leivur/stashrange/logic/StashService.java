@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
@@ -20,9 +21,13 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 
@@ -33,6 +38,14 @@ public final class StashService {
     private static final int OFFHAND = 40;
 
     private StashService() {}
+
+    /** Item types each player moved with their last quick stack, so Restock (FILL) can bring them back. */
+    private static final Map<UUID, Set<Item>> STASHED = new HashMap<>();
+
+    /** Drops the memory of a player who left. */
+    public static void forget(UUID player) {
+        STASHED.remove(player);
+    }
 
     private record Source(BlockPos pos, Container container, double distSqr) {}
 
@@ -46,24 +59,63 @@ public final class StashService {
             String id = BuiltInRegistries.ITEM.getKey(s.getItem()).toString();
             return (itemId.isEmpty() || itemId.equals(id)) && !cfg.blacklist.contains(id);
         };
-        IntPredicate stackSlots = i -> i < 36
-                && (cfg.stackHotbar || !Inventory.isHotbarSlot(i))
-                && (lockedMask & (1L << i)) == 0;
-        IntPredicate restockSlots = i -> i < 36 || i == OFFHAND;
-
         int moved = 0;
-        List<BlockPos> touched = new ArrayList<>();
-        for (Source src : sources) {
-            int n = mode == STACK
-                    ? StashOps.stack(inv, stackSlots, src.container(), allowed)
-                    : StashOps.restock(inv, restockSlots, src.container(), allowed);
-            if (n > 0) {
-                moved += n;
-                if (touched.size() < 64) touched.add(src.pos());
+        Set<BlockPos> touchedSet = new LinkedHashSet<>();
+        if (mode == STACK) {
+            IntPredicate stackSlots = i -> i < 36
+                    && (cfg.stackHotbar || !Inventory.isHotbarSlot(i))
+                    && (lockedMask & (1L << i)) == 0;
+            Set<Item> movedTypes = new HashSet<>();
+            for (Source src : sources) {
+                int n = StashOps.stack(inv, stackSlots, src.container(), allowed, movedTypes);
+                if (n > 0) {
+                    moved += n;
+                    touchedSet.add(src.pos());
+                }
             }
+            if (!movedTypes.isEmpty()) STASHED.computeIfAbsent(player.getUUID(), k -> new HashSet<>()).addAll(movedTypes);
+        } else {
+            moved = restock(player, inv, sources, cfg, allowed, touchedSet);
         }
         if (moved > 0) player.containerMenu.broadcastChanges();
-        return new StashResult(mode, moved, touched.size(), touched);
+        List<BlockPos> touched = new ArrayList<>(touchedSet);
+        if (touched.size() > 64) touched = touched.subList(0, 64);
+        return new StashResult(mode, moved, touchedSet.size(), touched, sources.size(), cfg.range);
+    }
+
+    /**
+     * Pass 1 tops up partial stacks from every container (nearest first). Then, depending on the mode, pass 2 brings
+     * new stacks into free slots: FILL only for item types you carry or just stashed, TAKE_ALL for everything.
+     */
+    private static int restock(ServerPlayer player, Inventory inv, List<Source> sources, StashConfig cfg,
+                               Predicate<ItemStack> allowed, Set<BlockPos> touched) {
+        IntPredicate topUpSlots = i -> i < 36 || i == OFFHAND;
+        int moved = 0;
+        for (Source src : sources) {
+            int n = StashOps.restock(inv, topUpSlots, src.container(), allowed);
+            if (n > 0) {
+                moved += n;
+                touched.add(src.pos());
+            }
+        }
+        if (cfg.restockMode == StashConfig.RestockMode.TOP_UP) return moved;
+
+        Predicate<ItemStack> wanted = allowed;
+        if (cfg.restockMode == StashConfig.RestockMode.FILL) {
+            Set<Item> types = new HashSet<>(STASHED.getOrDefault(player.getUUID(), Set.of()));
+            for (int i = 0; i < 36; i++) if (!inv.getItem(i).isEmpty()) types.add(inv.getItem(i).getItem());
+            if (!inv.getItem(OFFHAND).isEmpty()) types.add(inv.getItem(OFFHAND).getItem());
+            wanted = s -> types.contains(s.getItem()) && allowed.test(s);
+        }
+        IntPredicate newSlots = i -> i >= 9 && i < 36 || (cfg.restockFillHotbar && Inventory.isHotbarSlot(i));
+        for (Source src : sources) {
+            int n = StashOps.pull(inv, newSlots, src.container(), wanted, cfg.restockKeepFreeSlots);
+            if (n > 0) {
+                moved += n;
+                touched.add(src.pos());
+            }
+        }
+        return moved;
     }
 
     /**

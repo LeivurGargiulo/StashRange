@@ -11,11 +11,23 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Server-side settings at config/stashrange.json. Clients can never exceed these. */
+/** Server-side settings at config/stashrange.json. Clients can never exceed these. Edit in game with /stashrange. */
 public final class StashConfig {
+    /** What the Restock action brings into your inventory. */
+    public enum RestockMode {
+        /** Only tops up stacks you already carry that are not full. */
+        TOP_UP,
+        /** Tops up, then also brings new stacks of items you carry or just stashed, into free main-inventory slots. */
+        FILL,
+        /** Brings everything it can from nearby containers into free main-inventory slots (respects the blacklist). */
+        TAKE_ALL
+    }
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static StashConfig instance = new StashConfig();
 
+    /** Master switch: when false every request is refused (commands included). */
+    public boolean enabled = true;
     /** Search radius (blocks) used when the player does not ask for less. */
     public int range = 32;
     /** Hard cap on the radius, whatever a client sends. */
@@ -24,6 +36,16 @@ public final class StashConfig {
     public int cooldownTicks = 10;
     /** Stack items from the hotbar too (vanilla "quick stack" keeps it by default). */
     public boolean stackHotbar = false;
+    /** What Restock does: TOP_UP, FILL or TAKE_ALL. */
+    public RestockMode restockMode = RestockMode.FILL;
+    /** Main-inventory slots Restock must leave empty when it brings new stacks (FILL / TAKE_ALL). */
+    public int restockKeepFreeSlots = 0;
+    /** Also let Restock put new stacks in the hotbar (FILL / TAKE_ALL). */
+    public boolean restockFillHotbar = false;
+    /** Show the result on the action bar after every request. */
+    public boolean showMessages = true;
+    /** Dimension ids (e.g. minecraft:the_end) where the mod does nothing. */
+    public List<String> disabledDimensions = new ArrayList<>();
     /** Block entity types that count as storage. Add modded ids here. */
     public List<String> containerTypes = new ArrayList<>(List.of(
             "minecraft:chest", "minecraft:trapped_chest", "minecraft:barrel", "minecraft:shulker_box"));
@@ -36,17 +58,45 @@ public final class StashConfig {
         return instance;
     }
 
+    private static Path file() {
+        return FabricLoader.getInstance().getConfigDir().resolve("stashrange.json");
+    }
+
+    /** Reads the file (keeping defaults for anything missing), fixes bad values and writes it back. */
     public static void load() {
-        Path file = FabricLoader.getInstance().getConfigDir().resolve("stashrange.json");
+        Path file = file();
         try {
             if (Files.exists(file)) {
                 StashConfig read = GSON.fromJson(Files.readString(file), StashConfig.class);
                 if (read != null) instance = read;
             }
-            instance.range = Math.max(1, Math.min(instance.range, instance.maxRange));
-            Files.writeString(file, GSON.toJson(instance));
         } catch (IOException | RuntimeException e) {
-            StashRange.LOGGER.error("Could not read {}, using defaults", file, e);
+            // Do not write over a file the admin may be half way through editing.
+            StashRange.LOGGER.error("Could not read {}, keeping the previous settings and NOT rewriting the file", file, e);
+            instance.clamp();
+            return;
         }
+        instance.clamp();
+        save();
+    }
+
+    public static void save() {
+        try {
+            Files.writeString(file(), GSON.toJson(instance));
+        } catch (IOException e) {
+            StashRange.LOGGER.error("Could not write {}", file(), e);
+        }
+    }
+
+    /** Puts every value back into a safe range (a hand-edited file may hold anything, including nulls). */
+    public void clamp() {
+        maxRange = Math.max(1, Math.min(maxRange, 128));
+        range = Math.max(1, Math.min(range, maxRange));
+        cooldownTicks = Math.max(0, Math.min(cooldownTicks, 1200));
+        restockKeepFreeSlots = Math.max(0, Math.min(restockKeepFreeSlots, 27));
+        if (restockMode == null) restockMode = RestockMode.FILL;
+        if (disabledDimensions == null) disabledDimensions = new ArrayList<>();
+        if (containerTypes == null) containerTypes = new ArrayList<>();
+        if (blacklist == null) blacklist = new ArrayList<>();
     }
 }

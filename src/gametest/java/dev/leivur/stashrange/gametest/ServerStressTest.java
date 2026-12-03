@@ -41,6 +41,7 @@ public class ServerStressTest implements ModInitializer {
     private int stage;
     private ServerPlayer player;
     private ServerLevel level;
+    private MinecraftServer server;
     private final List<BlockPos> chestPositions = new ArrayList<>();
     private BlockPos lootChest;
     private BlockPos doubleLeft;
@@ -62,8 +63,9 @@ public class ServerStressTest implements ModInitializer {
             if (ticks == 40) setup(server);
             else if (stage == 1 && ticks == 45) stackRun();
             else if (stage == 2 && ticks == 70) restockRun();
-            else if (stage == 3 && ticks == 80) fuzz();
-            else if (stage == 4 && ticks == 85) finish();
+            else if (stage == 3 && ticks == 85) bringBack();
+            else if (stage == 4 && ticks == 90) fuzz();
+            else if (stage == 5 && ticks == 95) finish();
         } catch (Throwable t) {
             t.printStackTrace();
             fail("exception " + t);
@@ -72,6 +74,7 @@ public class ServerStressTest implements ModInitializer {
     }
 
     private void setup(MinecraftServer server) {
+        this.server = server;
         level = server.overworld();
         int x = 1000, z = 1000;
         level.setChunkForced(x >> 4, z >> 4, true);
@@ -166,6 +169,89 @@ public class ServerStressTest implements ModInitializer {
         stage = 3;
     }
 
+    /** The reported bug: after a quick stack the inventory no longer holds those items, so restock must bring them back. */
+    private void bringBack() {
+        StashConfig cfg = StashConfig.get();
+        cfg.cooldownTicks = 0;
+        var inv = player.getInventory();
+
+        // FILL (default): stack stone and dirt away, then restock returns them although none are carried any more
+        cfg.restockMode = StashConfig.RestockMode.FILL;
+        inv.clearContent();
+        inv.setItem(12, new ItemStack(Items.STONE, 64));
+        inv.setItem(13, new ItemStack(Items.DIRT, 64));
+        Map<String, Long> snap = count();
+        StashResult st = StashRange.handle(player, StashService.STACK, 0L, "");
+        check(st.itemsMoved() > 0 && inv.getItem(12).isEmpty() && inv.getItem(13).isEmpty(), "bringBack: stack did not empty the slots");
+        StashResult rs = StashRange.handle(player, StashService.RESTOCK, 0L, "");
+        log("bringBack FILL: stacked=" + st.itemsMoved() + " restocked=" + rs.itemsMoved() + " found=" + rs.found());
+        check(rs.itemsMoved() > 0, "FILL restock brought nothing back after a quick stack");
+        check(countInv(Items.STONE) > 0 && countInv(Items.DIRT) > 0, "FILL restock did not return stone and dirt");
+        check(count().equals(snap), "bringBack FILL: items not conserved: " + diff(snap, count()));
+        checkStackLimits("bringBack FILL");
+
+        // TOP_UP: nothing to top up -> message says so, not a generic "nothing"
+        cfg.restockMode = StashConfig.RestockMode.TOP_UP;
+        inv.clearContent();
+        snap = count();
+        rs = StashRange.handle(player, StashService.RESTOCK, 0L, "");
+        check(rs.itemsMoved() == 0 && rs.found() > 0 && rs.messageKey().equals("stashrange.nothing_restock"), "TOP_UP with empty inventory: wrong result " + rs.messageKey());
+        check(count().equals(snap), "TOP_UP changed items");
+
+        // TAKE_ALL leaves the requested free slots, never touches hotbar/armor/offhand
+        cfg.restockMode = StashConfig.RestockMode.TAKE_ALL;
+        cfg.restockKeepFreeSlots = 5;
+        inv.clearContent();
+        snap = count();
+        rs = StashRange.handle(player, StashService.RESTOCK, 0L, "");
+        int freeMain = 0;
+        for (int i = 9; i < 36; i++) if (inv.getItem(i).isEmpty()) freeMain++;
+        log("bringBack TAKE_ALL: moved=" + rs.itemsMoved() + " free main slots left=" + freeMain);
+        check(rs.itemsMoved() > 0, "TAKE_ALL moved nothing");
+        check(freeMain == 5, "TAKE_ALL did not keep exactly 5 slots free: " + freeMain);
+        for (int i = 0; i < 9; i++) check(inv.getItem(i).isEmpty(), "TAKE_ALL put an item in hotbar slot " + i);
+        for (int i = 36; i < inv.getContainerSize(); i++) check(inv.getItem(i).isEmpty(), "TAKE_ALL put an item in slot " + i);
+        check(count().equals(snap), "TAKE_ALL: items not conserved: " + diff(snap, count()));
+        checkStackLimits("bringBack TAKE_ALL");
+
+        // out of range: a clear message instead of a generic one
+        cfg.restockMode = StashConfig.RestockMode.FILL;
+        cfg.restockKeepFreeSlots = 0;
+        inv.clearContent();
+        player.setPos(center.getX() + 0.5 + 4000, center.getY(), center.getZ() + 0.5);
+        rs = StashRange.handle(player, StashService.RESTOCK, 0L, "");
+        check(rs.found() == 0 && rs.messageKey().equals("stashrange.no_containers"), "no containers: wrong result " + rs.messageKey());
+        player.setPos(center.getX() + 0.5, center.getY(), center.getZ() + 0.5);
+
+        // switches
+        cfg.enabled = false;
+        check(StashRange.handle(player, StashService.STACK, 0L, "") == null, "enabled=false did not refuse the request");
+        cfg.enabled = true;
+        cfg.disabledDimensions = new ArrayList<>(List.of("minecraft:overworld"));
+        check(StashRange.handle(player, StashService.STACK, 0L, "") == null, "disabledDimensions did not refuse the request");
+        cfg.disabledDimensions = new ArrayList<>();
+
+        // operator command: set an option, check it applied and was clamped, then put it back
+        int oldRange = cfg.range;
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "stashrange set range 20");
+        check(cfg.range == 20, "/stashrange set range 20 did not apply (range=" + cfg.range + ")");
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "stashrange set restockMode top_up");
+        check(cfg.restockMode == StashConfig.RestockMode.TOP_UP, "/stashrange set restockMode did not apply");
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "stashrange set range 9999");
+        check(cfg.range == cfg.maxRange, "/stashrange set range 9999 was not clamped to maxRange: " + cfg.range);
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "stashrange set restockMode fill");
+        cfg.range = oldRange;
+        StashConfig.save();
+        inv.clearContent();
+        stage = 4;
+    }
+
+    private long countInv(Item item) {
+        long n = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++)
+            if (player.getInventory().getItem(i).is(item)) n += player.getInventory().getItem(i).getCount();
+        return n;
+    }
 
     // ---- fuzz: many random operations, conservation + invariants checked after EVERY one ----
 
@@ -258,7 +344,7 @@ public class ServerStressTest implements ModInitializer {
             }
         }
         log("fuzz: " + ops + " ops, avg " + (totalMicros / ops) + " us/op" + (failed ? " (FAILED)" : ", conservation held every time"));
-        stage = 4;
+        stage = 5;
     }
 
     private String furnaceSnapshot() {

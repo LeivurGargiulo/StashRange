@@ -1,5 +1,4 @@
 {
-  "stashrange.nothing": "No hay nada para mover cerca",
   "stashrange.stacked": "Guardaste %s ítems en %s contenedores",
   "stashrange.restocked": "Repusiste %s ítems desde %s contenedores",
   "key.stashrange.stack": "Guardar rápido en cofres cercanos",
@@ -34,5 +33,11 @@
   "stashrange.options.sound": "Sonido de recogida: %s",
   "stashrange.options.sound_tip": "Reproduce un sonido después de guardar rápido o reponer.",
   "stashrange.options.clear_tip": "Desbloquea todos los slots.",
-  "stashrange.options.help_title": "Cómo funciona"
+  "stashrange.options.help_title": "Cómo funciona",
+  "stashrange.nothing_stack": "Nada para guardar: nada de lo que llevás coincide con lo que hay en los contenedores cercanos",
+  "stashrange.nothing_restock": "Nada para reponer: ningún stack tuyo se puede completar con los contenedores cercanos",
+  "stashrange.no_containers": "No hay contenedores a menos de %s bloques",
+  "stashrange.cooldown": "Esperá un momento antes de volver a usarlo",
+  "stashrange.disabled": "StashRange está desactivado en este servidor",
+  "stashrange.disabled_here": "StashRange está desactivado en esta dimensión"
 }

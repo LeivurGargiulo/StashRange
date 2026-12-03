@@ -34,6 +34,12 @@ public final class StashOps {
      * @return number of items moved
      */
     public static int stack(Container source, IntPredicate sourceSlots, Container target, Predicate<ItemStack> allowed) {
+        return stack(source, sourceSlots, target, allowed, null);
+    }
+
+    /** Same as {@link #stack(Container, IntPredicate, Container, Predicate)}; item types that moved are added to {@code movedTypes}. */
+    public static int stack(Container source, IntPredicate sourceSlots, Container target, Predicate<ItemStack> allowed,
+                            Set<Item> movedTypes) {
         Set<Item> wanted = itemTypes(target);
         if (wanted.isEmpty()) return 0;
         int moved = 0;
@@ -43,12 +49,53 @@ public final class StashOps {
             if (stack.isEmpty() || !wanted.contains(stack.getItem()) || !allowed.test(stack)) continue;
             int before = stack.getCount();
             ItemStack rest = HopperBlockEntity.addItem(null, target, stack, null);
-            moved += before - rest.getCount();
+            int done = before - rest.getCount();
+            moved += done;
+            if (done > 0 && movedTypes != null) movedTypes.add(stack.getItem());
             source.setItem(i, rest);
         }
         if (moved > 0) {
             source.setChanged();
             target.setChanged();
+        }
+        return moved;
+    }
+
+    /**
+     * Brings stacks from {@code from} into {@code dest}, only into slots accepted by {@code destSlots}: first into
+     * partial stacks, then into empty slots, always leaving {@code keepFree} accepted slots empty. Unlike
+     * {@link HopperBlockEntity#addItem} it never touches armor or other slots the caller did not allow.
+     *
+     * @return number of items moved
+     */
+    public static int pull(Container dest, IntPredicate destSlots, Container from, Predicate<ItemStack> wanted, int keepFree) {
+        int free = 0;
+        for (int i = 0; i < dest.getContainerSize(); i++) if (destSlots.test(i) && dest.getItem(i).isEmpty()) free++;
+        int moved = 0;
+        for (int j = 0; j < from.getContainerSize(); j++) {
+            ItemStack src = from.getItem(j);
+            if (src.isEmpty() || !wanted.test(src)) continue;
+            for (int i = 0; i < dest.getContainerSize() && !src.isEmpty(); i++) {
+                if (!destSlots.test(i)) continue;
+                ItemStack d = dest.getItem(i);
+                if (d.isEmpty() || d.getCount() >= d.getMaxStackSize() || !ItemStack.isSameItemSameComponents(d, src)) continue;
+                int take = Math.min(src.getCount(), d.getMaxStackSize() - d.getCount());
+                src.shrink(take);
+                d.grow(take);
+                moved += take;
+            }
+            for (int i = 0; i < dest.getContainerSize() && !src.isEmpty() && free > keepFree; i++) {
+                if (!destSlots.test(i) || !dest.getItem(i).isEmpty()) continue;
+                int take = Math.min(src.getCount(), src.getMaxStackSize());
+                dest.setItem(i, src.split(take));
+                free--;
+                moved += take;
+            }
+            if (src.isEmpty()) from.setItem(j, ItemStack.EMPTY);
+        }
+        if (moved > 0) {
+            dest.setChanged();
+            from.setChanged();
         }
         return moved;
     }

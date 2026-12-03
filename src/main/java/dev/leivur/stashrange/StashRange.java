@@ -1,6 +1,7 @@
 package dev.leivur.stashrange;
 
 import com.mojang.brigadier.Command;
+import dev.leivur.stashrange.command.StashCommands;
 import dev.leivur.stashrange.data.StashConfig;
 import dev.leivur.stashrange.logic.StashService;
 import dev.leivur.stashrange.net.StashInfo;
@@ -34,9 +35,13 @@ public class StashRange implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(StashRequest.TYPE, (payload, context) ->
                 context.server().execute(() -> handle(context.player(), payload.mode(), payload.lockedMask(), payload.itemId())));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sendInfo(handler.getPlayer()));
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> COOLDOWN.remove(handler.getPlayer().getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            COOLDOWN.remove(handler.getPlayer().getUUID());
+            StashService.forget(handler.getPlayer().getUUID());
+        });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, environment) -> {
+            dispatcher.register(StashCommands.build());
             if (!StashConfig.get().commands) return;
             dispatcher.register(Commands.literal("quickstack").executes(ctx -> {
                 handle(ctx.getSource().getPlayerOrException(), StashService.STACK, 0L, "");
@@ -56,19 +61,40 @@ public class StashRange implements ModInitializer {
         ServerPlayNetworking.send(player, new StashInfo(c.range, c.maxRange, c.cooldownTicks, c.stackHotbar));
     }
 
-    /** Validates, runs the job, answers with a packet (if the client has the mod) and always an action bar line. */
+    /** Sends the current limits to every online client with the mod (after a config change). */
+    public static void broadcastInfo(net.minecraft.server.MinecraftServer server) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) sendInfo(p);
+    }
+
+    /** Validates, runs the job, answers with a packet (if the client has the mod) and an action bar line. */
     public static StashResult handle(ServerPlayer player, int mode, long lockedMask, String itemId) {
         if (!player.isAlive() || player.isSpectator() || player.hasDisconnected() || (mode != StashService.STACK && mode != StashService.RESTOCK)) return null;
+        StashConfig cfg = StashConfig.get();
+        if (!cfg.enabled) {
+            tell(player, "stashrange.disabled");
+            return null;
+        }
+        if (cfg.disabledDimensions.contains(player.level().dimension().identifier().toString())) {
+            tell(player, "stashrange.disabled_here");
+            return null;
+        }
         long now = player.level().getGameTime();
         Long until = COOLDOWN.get(player.getUUID());
-        if (until != null && now < until) return null;
-        COOLDOWN.put(player.getUUID(), now + StashConfig.get().cooldownTicks);
+        if (until != null && now < until) {
+            tell(player, "stashrange.cooldown"); // say so instead of silently doing nothing
+            return null;
+        }
+        COOLDOWN.put(player.getUUID(), now + cfg.cooldownTicks);
 
-        StashResult result = StashService.run(player, mode, lockedMask, itemId);
+        StashResult result = StashService.run(player, mode, lockedMask, itemId == null ? "" : itemId);
         if (ServerPlayNetworking.canSend(player, StashResult.TYPE)) ServerPlayNetworking.send(player, result);
-        String key = result.itemsMoved() == 0 ? "stashrange.nothing"
-                : mode == StashService.STACK ? "stashrange.stacked" : "stashrange.restocked";
-        player.sendSystemMessage(Component.translatable(key, result.itemsMoved(), result.containers()), true);
+        if (cfg.showMessages) {
+            player.sendSystemMessage(Component.translatable(result.messageKey(), result.messageArgs()), true);
+        }
         return result;
+    }
+
+    private static void tell(ServerPlayer player, String key) {
+        if (StashConfig.get().showMessages) player.sendSystemMessage(Component.translatable(key), true);
     }
 }

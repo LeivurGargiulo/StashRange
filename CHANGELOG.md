@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+- Fix: Restock after a Quick stack said "nothing to move" because it only completed stacks you still carried. New server option `restockMode` (`TOP_UP`, `FILL` default, `TAKE_ALL`); `FILL` brings back item types you carry or just stashed into free main-inventory slots.
+- The "nothing" message now says why: no containers within N blocks, nothing to stack, or no stack to top up. A request during the cooldown now says so instead of doing nothing silently.
+- New server options: `enabled`, `restockKeepFreeSlots`, `restockFillHotbar`, `showMessages`, `disabledDimensions`.
+- New operator commands `/stashrange show|get|set|reload`; changes apply without a restart.
+- A config file that cannot be parsed is no longer overwritten with defaults (the error is logged and the previous settings are kept); `maxRange` is capped at 128 and bad values are clamped.
+- Server test covers stack-then-restock, the three restock modes, free-slot reservation, no containers, and the new switches.
+
 ## 0.2.0
 - Inventory icon buttons (Quick stack, Restock, Panel) with tooltips, following the window.
 - New panel (`K`): actions, clickable lock grid, server limits. The server sends its range, cap, cooldown and hotbar rule on join (new `StashInfo` packet; vanilla clients are unaffected).
