@@ -19,6 +19,8 @@ public final class ClientConfig {
     public TreeSet<Integer> lockedSlots = new TreeSet<>();
     /** Play the flying-item particles and the pickup sound. */
     public boolean animation = true;
+    /** Play the pickup sound after a quick stack or restock. */
+    public boolean sound = true;
 
     public static ClientConfig get() {
         return instance;
@@ -47,10 +49,7 @@ public final class ClientConfig {
         }
     }
 
-    /** Bit i set = slot i locked. Only slots 0..40 fit, which a long covers. */
     public long lockedMask() {
-        long mask = 0;
-        for (int slot : lockedSlots) if (slot >= 0 && slot < 64) mask |= 1L << slot;
-        return mask;
+        return dev.leivur.stashrange.client.gui.LockGrid.mask(lockedSlots);
     }
 }

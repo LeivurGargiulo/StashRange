@@ -14,6 +14,12 @@ public interface AbstractContainerScreenAccessor {
     @Accessor("topPos")
     int stashrange$topPos();
 
+    @Accessor("imageWidth")
+    int stashrange$imageWidth();
+
+    @Accessor("imageHeight")
+    int stashrange$imageHeight();
+
     @Accessor("hoveredSlot")
     Slot stashrange$hoveredSlot();
 }

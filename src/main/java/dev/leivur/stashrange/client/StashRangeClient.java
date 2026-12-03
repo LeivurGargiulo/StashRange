@@ -2,8 +2,11 @@ package dev.leivur.stashrange.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.leivur.stashrange.StashRange;
+import dev.leivur.stashrange.client.gui.LockGrid;
+import dev.leivur.stashrange.client.gui.StashPanelScreen;
 import dev.leivur.stashrange.logic.StashService;
 import dev.leivur.stashrange.mixin.AbstractContainerScreenAccessor;
+import dev.leivur.stashrange.net.StashInfo;
 import dev.leivur.stashrange.net.StashRequest;
 import dev.leivur.stashrange.net.StashResult;
 import net.fabricmc.api.ClientModInitializer;
@@ -12,11 +15,17 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.SpriteIconButton;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
@@ -32,9 +41,11 @@ import java.util.List;
 public class StashRangeClient implements ClientModInitializer {
     private static final int ALT = 4; // GLFW_MOD_ALT
     private static final int FLIGHT_TICKS = 10;
+    private static final int BUTTON_SIZE = 20;
 
     private static KeyMapping stackKey;
     private static KeyMapping restockKey;
+    private static KeyMapping panelKey;
     private static final List<Flight> FLIGHTS = new ArrayList<>();
 
     private static final class Flight {
@@ -58,25 +69,33 @@ public class StashRangeClient implements ClientModInitializer {
         restockKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.stashrange.restock",
                 InputConstants.Type.KEYBOARD, InputConstants.KEY_B, category));
 
+        panelKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.stashrange.panel",
+                InputConstants.Type.KEYBOARD, InputConstants.KEY_K, category));
+
+        ClientPlayNetworking.registerGlobalReceiver(StashInfo.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientState.setInfo(payload)));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientState.reset());
         ClientPlayNetworking.registerGlobalReceiver(StashResult.TYPE, (payload, context) ->
                 context.client().execute(() -> onResult(context.client(), payload)));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (stackKey.consumeClick()) send(StashService.STACK);
-            while (restockKey.consumeClick()) send(StashService.RESTOCK);
+            while (stackKey.consumeClick()) request(StashService.STACK);
+            while (restockKey.consumeClick()) request(StashService.RESTOCK);
+            while (panelKey.consumeClick()) {
+                if (client.player != null) client.setScreenAndShow(new StashPanelScreen(client.gui.screen()));
+            }
             tickFlights(client);
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
             if (!(screen instanceof InventoryScreen invScreen)) return;
+            addInventoryButtons(client, screen);
             ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
                 if ((event.modifiers() & ALT) == 0 || !event.isLeft()) return true;
                 Slot hovered = ((AbstractContainerScreenAccessor) invScreen).stashrange$hoveredSlot();
                 if (hovered == null || !(hovered.container instanceof Inventory)) return true;
                 int slot = hovered.getContainerSlot();
-                if (slot >= 36 && slot != 40) return true;
-                var locked = ClientConfig.get().lockedSlots;
-                if (!locked.remove(slot)) locked.add(slot);
+                if (!LockGrid.toggle(ClientConfig.get().lockedSlots, slot)) return true;
                 ClientConfig.save();
                 return false; // swallow the click so the item is not picked up
             });
@@ -93,24 +112,71 @@ public class StashRangeClient implements ClientModInitializer {
         });
     }
 
+    private static SpriteIconButton iconButton(String sprite, Component tooltip, Button.OnPress action) {
+        SpriteIconButton b = SpriteIconButton.builder(tooltip, action, true).size(BUTTON_SIZE, BUTTON_SIZE)
+                .sprite(Identifier.fromNamespaceAndPath(StashRange.MOD_ID, sprite), 16, 16).build();
+        b.setTooltip(Tooltip.create(tooltip));
+        return b;
+    }
+
+    /** Three icon buttons (quick stack, restock, panel) to the left of the inventory window, following it each frame. */
+    private static void addInventoryButtons(Minecraft client, Screen screen) {
+        SpriteIconButton stack = iconButton("stack", tip("stashrange.button.stack", stackKey), b -> request(StashService.STACK));
+        SpriteIconButton restock = iconButton("restock", tip("stashrange.button.restock", restockKey), b -> request(StashService.RESTOCK));
+        SpriteIconButton panel = iconButton("panel", tip("stashrange.button.panel", panelKey),
+                b -> client.setScreenAndShow(new StashPanelScreen(screen)));
+        Screens.getWidgets(screen).add(stack);
+        Screens.getWidgets(screen).add(restock);
+        Screens.getWidgets(screen).add(panel);
+        placeButtons(screen, stack, restock, panel);
+        ScreenEvents.beforeExtract(screen).register((s, graphics, mouseX, mouseY, delta) ->
+                placeButtons(s, stack, restock, panel));
+    }
+
+    private static Component tip(String key, KeyMapping mapping) {
+        Component range = ClientState.info() == null ? Component.empty()
+                : Component.translatable("stashrange.button.range", ClientState.info().range());
+        return Component.translatable(key, mapping.getTranslatedKeyMessage()).append(range);
+    }
+
+    /** Stacked bottom-up from the window's bottom edge, level with the left side, like ChestToShulker's button. */
+    private static void placeButtons(Screen screen, SpriteIconButton... buttons) {
+        AbstractContainerScreenAccessor win = (AbstractContainerScreenAccessor) screen;
+        int x = Math.max(2, win.stashrange$leftPos() - BUTTON_SIZE - 2);
+        int y = win.stashrange$topPos() + win.stashrange$imageHeight() - BUTTON_SIZE;
+        for (SpriteIconButton b : buttons) {
+            b.setX(x);
+            b.setY(y);
+            y -= BUTTON_SIZE + 2;
+        }
+    }
+
+    /** Sends a quick stack or restock request for the saved locked slots. */
+    public static void request(int mode) {
+        send(mode);
+    }
+
     private static void send(int mode) {
         if (!ClientPlayNetworking.canSend(StashRequest.TYPE)) {
             Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(
-                    net.minecraft.network.chat.Component.translatable("stashrange.no_server"));
+                    Component.translatable("stashrange.no_server"));
             return;
         }
         ClientPlayNetworking.send(new StashRequest(mode, ClientConfig.get().lockedMask(), ""));
     }
 
     private static void onResult(Minecraft client, StashResult r) {
-        if (client.player == null || client.level == null || r.itemsMoved() == 0 || !ClientConfig.get().animation) return;
+        ClientState.setResult(r);
+        if (client.player == null || client.level == null || r.itemsMoved() == 0) return;
+        ClientConfig config = ClientConfig.get();
+        if (config.sound) client.level.playLocalSound(client.player, SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.4f, 1.3f);
+        if (!config.animation) return;
         Vec3 from = client.player.getEyePosition().subtract(0, 0.3, 0);
         for (BlockPos pos : r.touched()) {
             boolean stacking = r.mode() == StashService.STACK;
             Vec3 chest = Vec3.atCenterOf(pos);
             FLIGHTS.add(stacking ? new Flight(from, chest) : new Flight(chest, from));
         }
-        client.level.playLocalSound(client.player, SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.4f, 1.3f);
     }
 
     private static void tickFlights(Minecraft client) {

@@ -14,14 +14,19 @@ One keypress sends one packet. The server moves items between your inventory and
 - **Alt+click** a slot in your inventory to lock it (red overlay); locked slots are never stacked. Hotbar is never stacked by default.
 - Flying-item particles and a pickup sound show where items went (client mod only).
 
+## Interface (client mod)
+- **Inventory buttons**: three icon buttons to the left of the inventory window (Quick stack, Restock, Panel). Tooltips show the key and the server's range. They follow the window when the recipe book opens.
+- **Panel** (`K`, or the third button): Quick stack and Restock buttons, a lock grid (click a slot to lock or unlock it, same as Alt+click), Clear locks, and the server's limits (range, cap, cooldown, hotbar rule).
+- **Options** (panel button or Mod Menu): flying items on/off, pickup sound on/off, clear locks.
+
 Skipped on purpose: chests with an unopened loot table, locked/blocked containers, spawn-protected areas, furnaces/hoppers/etc. (only the block entity ids in `containerTypes` count).
 
 ## Config
 - Server: `config/stashrange.json` (`range`, `maxRange`, `cooldownTicks`, `stackHotbar`, `containerTypes`, `blacklist`, `commands`).
-- Client: `config/stashrange-client.json` (`lockedSlots`, `animation`).
+- Client: `config/stashrange-client.json` (`lockedSlots`, `animation`, `sound`).
 
 ## Development
-- `./gradlew build`
+- `./gradlew build` (includes unit tests for the layout and lock-grid logic)
 - `./gradlew runServerTest` — headless dedicated server, ~200 chests, checks item conservation, locked slots, loot-table skipping and timing.
 
 Idea inspired by [stack-to-nearby-chests](https://github.com/xiaocihua/stack-to-nearby-chests) (client-only, opens each chest through the GUI). No code is copied from it.

@@ -3,6 +3,7 @@ package dev.leivur.stashrange;
 import com.mojang.brigadier.Command;
 import dev.leivur.stashrange.data.StashConfig;
 import dev.leivur.stashrange.logic.StashService;
+import dev.leivur.stashrange.net.StashInfo;
 import dev.leivur.stashrange.net.StashRequest;
 import dev.leivur.stashrange.net.StashResult;
 import net.fabricmc.api.ModInitializer;
@@ -28,9 +29,11 @@ public class StashRange implements ModInitializer {
         StashConfig.load();
         PayloadTypeRegistry.serverboundPlay().register(StashRequest.TYPE, StashRequest.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(StashResult.TYPE, StashResult.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(StashInfo.TYPE, StashInfo.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(StashRequest.TYPE, (payload, context) ->
                 context.server().execute(() -> handle(context.player(), payload.mode(), payload.lockedMask(), payload.itemId())));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sendInfo(handler.getPlayer()));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> COOLDOWN.remove(handler.getPlayer().getUUID()));
 
         CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, environment) -> {
@@ -44,6 +47,13 @@ public class StashRange implements ModInitializer {
                 return Command.SINGLE_SUCCESS;
             }));
         });
+    }
+
+    /** Tells a client with the mod what this server allows (range, cap, cooldown). Others are skipped. */
+    public static void sendInfo(ServerPlayer player) {
+        if (!ServerPlayNetworking.canSend(player, StashInfo.TYPE)) return;
+        StashConfig c = StashConfig.get();
+        ServerPlayNetworking.send(player, new StashInfo(c.range, c.maxRange, c.cooldownTicks, c.stackHotbar));
     }
 
     /** Validates, runs the job, answers with a packet (if the client has the mod) and always an action bar line. */
