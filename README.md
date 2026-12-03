@@ -1,5 +1,9 @@
 # StashRange
 
+![StashRange](docs/thumbnail.png)
+
+**Report issues to:** https://github.com/LeivurGargiulo/StashRange/issues
+
 Terraria-style **quick stack** and **restock** for Fabric (Minecraft 26.3, Java 25).
 
 One keypress sends one packet. The server moves items between your inventory and every nearby container in the same tick — no menus opened, no round trip per chest. Default range is 32 blocks (config, hard cap 64).
