@@ -14,7 +14,7 @@ One keypress sends one packet. The server moves items between your inventory and
 - **Alt+click** a slot in your inventory to lock it (red overlay); locked slots are never stacked. Hotbar is never stacked by default.
 - Flying-item particles and a pickup sound show where items went (client mod only).
 
-**Recommends [LeivurUI](https://github.com/LeivurGargiulo/LeivurUI)** (shared GUI library) on the client: the panel and options screens need it. Servers do not need it. To build from source, put `leivurui-<version>+26.3.jar` (built from the LeivurUI repo) in `libs/`.
+**Requires [LeivurUI](https://github.com/LeivurGargiulo/LeivurUI) 0.1.9 or newer** (shared GUI library) on the client and on the server (on a server the library only sits there; none of its code runs). To build from source, put `leivurui-<version>+26.3.jar` (built from the LeivurUI repo) in `libs/`.
 
 ## Interface (client mod)
 - **Inventory buttons**: three icon buttons to the left of the inventory window (Quick stack, Restock, Panel). Tooltips show the key and the server's range. They follow the window when the recipe book opens.
