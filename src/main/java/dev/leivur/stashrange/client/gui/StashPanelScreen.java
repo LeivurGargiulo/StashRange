@@ -4,9 +4,12 @@ import dev.leivur.stashrange.StashRange;
 import dev.leivur.stashrange.client.ClientConfig;
 import dev.leivur.stashrange.client.ClientState;
 import dev.leivur.stashrange.client.StashRangeClient;
-import dev.leivur.stashrange.client.gui.widgets.Widgets;
 import dev.leivur.stashrange.logic.StashService;
 import dev.leivur.stashrange.net.StashInfo;
+import dev.leivur.ui.layout.UiLayout;
+import dev.leivur.ui.screen.LeivurScreen;
+import dev.leivur.ui.theme.Palette;
+import dev.leivur.ui.widget.Widgets;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -21,30 +24,26 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
 /** Panel opened with the panel key or the inventory button: run actions, lock slots, see the server's limits. */
-public class StashPanelScreen extends Screen {
+public class StashPanelScreen extends LeivurScreen {
     private static final int CELL = 18;
     private static final int HOTBAR_GAP = 4;
     private static final int GRID_W = LockGrid.COLUMNS * CELL;
-    private static final int CONTENT_H = 214;
     private static final Identifier LOCK = Identifier.fromNamespaceAndPath(StashRange.MOD_ID, "lock");
 
-    private final Screen parent;
-    private UiLayout layout;
-    private int top;
     private Button clearButton;
+    private int top;
 
     public StashPanelScreen(Screen parent) {
-        super(Component.translatable("stashrange.panel.title"));
-        this.parent = parent;
+        super(Component.translatable("stashrange.panel.title"), parent);
     }
 
     @Override
     protected void init() {
-        layout = new UiLayout(this.width, this.height);
-        top = layout.top(CONTENT_H);
+        UiLayout layout = layout();
+        top = TITLE_Y + font.lineHeight + 10;
         int left = layout.left();
         int half = layout.halfWidth();
-        int actionsY = layout.rowY(top, 1);
+        int actionsY = top;
 
         this.addRenderableWidget(actionButton("stack", "stashrange.panel.stack", "stashrange.panel.stack_tip",
                 left, actionsY, half, StashService.STACK));
@@ -62,10 +61,9 @@ public class StashPanelScreen extends Screen {
         clearButton.active = !ClientConfig.get().lockedSlots.isEmpty();
         this.addRenderableWidget(Widgets.plain(layout.rightX(), below, half,
                 Component.translatable("stashrange.panel.options"), null,
-                b -> this.minecraft.setScreenAndShow(new OptionsScreen(this))));
+                b -> this.minecraft.setScreenAndShow(OptionsScreen.create(this))));
 
-        this.addRenderableWidget(Widgets.plain(left, below + 24, layout.width(), Component.translatable("gui.done"), null,
-                b -> onClose()));
+        addDoneButton();
     }
 
     private Button actionButton(String sprite, String labelKey, String tipKey, int x, int y, int w, int mode) {
@@ -82,11 +80,11 @@ public class StashPanelScreen extends Screen {
     }
 
     private int gridLeft() {
-        return layout.left() + (layout.width() - GRID_W) / 2;
+        return layout().left() + (layout().width() - GRID_W) / 2;
     }
 
     private int gridTop() {
-        return layout.rowY(top, 1) + UiLayout.BUTTON_H + 22;
+        return top + theme().buttonHeight() + 22;
     }
 
     private int gridBottom() {
@@ -126,9 +124,9 @@ public class StashPanelScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(g, mouseX, mouseY, partialTick);
-        int left = layout.left();
-        g.centeredText(this.font, this.title, this.width / 2, top, Widgets.WHITE);
-        g.text(this.font, Component.translatable("stashrange.panel.locks"), left, gridTop() - 12, Widgets.GREY);
+        int left = layout().left();
+        Palette p = palette();
+        g.text(this.font, Component.translatable("stashrange.panel.locks"), left, gridTop() - 12, p.textMuted());
         drawGrid(g, mouseX, mouseY);
 
         int infoY = gridBottom() + 6 + 24 + 26;
@@ -137,9 +135,9 @@ public class StashPanelScreen extends Screen {
                 : Component.translatable("stashrange.panel.server_info", info.range(), info.maxRange(),
                 String.format("%.1f", info.cooldownTicks() / 20.0),
                 Component.translatable(info.stackHotbar() ? "stashrange.panel.hotbar_yes" : "stashrange.panel.hotbar_no"));
-        g.text(this.font, line, left, infoY, info == null ? Widgets.RED : Widgets.GREY);
+        g.text(this.font, line, left, infoY, info == null ? p.negative() : p.textMuted());
         Component result = ClientState.lastResult();
-        if (!result.getString().isEmpty()) g.text(this.font, result, left, infoY + 12, Widgets.GREEN);
+        if (!result.getString().isEmpty()) g.text(this.font, result, left, infoY + 12, p.positive());
     }
 
     private void drawGrid(GuiGraphicsExtractor g, int mouseX, int mouseY) {
@@ -168,9 +166,8 @@ public class StashPanelScreen extends Screen {
     }
 
     @Override
-    public void onClose() {
+    protected void onLeave() {
         ClientConfig.save();
-        this.minecraft.setScreenAndShow(this.parent);
     }
 
     @Override

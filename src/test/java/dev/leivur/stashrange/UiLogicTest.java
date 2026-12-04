@@ -1,7 +1,6 @@
 package dev.leivur.stashrange;
 
 import dev.leivur.stashrange.client.gui.LockGrid;
-import dev.leivur.stashrange.client.gui.UiLayout;
 import org.junit.jupiter.api.Test;
 
 import java.util.TreeSet;
@@ -9,28 +8,6 @@ import java.util.TreeSet;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UiLogicTest {
-    @Test
-    void layoutShrinksOnSmallScreensAndStaysCentered() {
-        UiLayout wide = new UiLayout(854, 480);
-        assertEquals(UiLayout.MAX_WIDTH, wide.width());
-        assertEquals((854 - UiLayout.MAX_WIDTH) / 2, wide.left());
-
-        UiLayout small = new UiLayout(200, 150);
-        assertEquals(200 - 2 * UiLayout.MARGIN, small.width());
-        assertTrue(small.left() >= 0);
-        assertTrue(small.rightX() + small.halfWidth() <= 200, "right column must fit on screen");
-        assertTrue(small.left() + small.halfWidth() <= small.rightX(), "columns must not overlap");
-    }
-
-    @Test
-    void layoutNeverGoesBelowMinWidthOrAboveTheTop() {
-        UiLayout tiny = new UiLayout(100, 60);
-        assertEquals(UiLayout.MIN_WIDTH, tiny.width());
-        assertEquals(0, tiny.left());
-        assertEquals(6, tiny.top(500));
-        assertEquals(28, new UiLayout(854, 1000).top(100));
-    }
-
     @Test
     void gridMapsToInventorySlots() {
         assertEquals(9, LockGrid.slotAt(0, 0));

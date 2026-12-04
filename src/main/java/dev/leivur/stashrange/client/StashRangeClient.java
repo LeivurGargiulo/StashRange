@@ -82,7 +82,7 @@ public class StashRangeClient implements ClientModInitializer {
             while (stackKey.consumeClick()) request(StashService.STACK);
             while (restockKey.consumeClick()) request(StashService.RESTOCK);
             while (panelKey.consumeClick()) {
-                if (client.player != null) client.setScreenAndShow(new StashPanelScreen(client.gui.screen()));
+                if (client.player != null) openPanel(client, client.gui.screen());
             }
             tickFlights(client);
         });
@@ -112,6 +112,16 @@ public class StashRangeClient implements ClientModInitializer {
         });
     }
 
+    /** The panel needs LeivurUI; without it say so instead of crashing. */
+    private static void openPanel(Minecraft client, Screen from) {
+        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("leivurui")) {
+            if (client.player != null) client.player.sendOverlayMessage(
+                    Component.literal("StashRange: install LeivurUI to open the panel."));
+            return;
+        }
+        client.setScreenAndShow(new StashPanelScreen(from));
+    }
+
     private static SpriteIconButton iconButton(String sprite, Component tooltip, Button.OnPress action) {
         SpriteIconButton b = SpriteIconButton.builder(tooltip, action, true).size(BUTTON_SIZE, BUTTON_SIZE)
                 .sprite(Identifier.fromNamespaceAndPath(StashRange.MOD_ID, sprite), 16, 16).build();
@@ -124,7 +134,7 @@ public class StashRangeClient implements ClientModInitializer {
         SpriteIconButton stack = iconButton("stack", tip("stashrange.button.stack", stackKey), b -> request(StashService.STACK));
         SpriteIconButton restock = iconButton("restock", tip("stashrange.button.restock", restockKey), b -> request(StashService.RESTOCK));
         SpriteIconButton panel = iconButton("panel", tip("stashrange.button.panel", panelKey),
-                b -> client.setScreenAndShow(new StashPanelScreen(screen)));
+                b -> openPanel(client, screen));
         Screens.getWidgets(screen).add(stack);
         Screens.getWidgets(screen).add(restock);
         Screens.getWidgets(screen).add(panel);
