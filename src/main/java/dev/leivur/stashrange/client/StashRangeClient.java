@@ -102,14 +102,17 @@ public class StashRangeClient implements ClientModInitializer {
                 ClientConfig.save();
                 return false; // swallow the click so the item is not picked up
             });
-            ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, delta) -> {
+            // with TidyUp installed it already draws the lock marks; drawing them twice made the tint look full-slot
+            if (!ClientConfig.tidyUp()) ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, delta) -> {
                 AbstractContainerScreenAccessor win = (AbstractContainerScreenAccessor) invScreen;
                 for (Slot slot : invScreen.getMenu().slots) {
                     if (!(slot.container instanceof Inventory)
                             || !ClientConfig.get().isLocked(slot.getContainerSlot())) continue;
                     int x = win.stashrange$leftPos() + slot.x;
                     int y = win.stashrange$topPos() + slot.y;
-                    graphics.fill(x, y, x + 16, y + 16, 0x66D03030);
+                    if (ClientConfig.get().lockTintSlot && slot.hasItem()) graphics.fill(x, y, x + 16, y + 16, 0x66D03030);
+                    if (slot.hasItem()) graphics.fill(x + 12, y, x + 16, y + 4, 0xFFD03030); // corner mark
+                    else graphics.outline(x, y, 16, 16, 0xAAD03030); // reserved, empty
                 }
             });
         });

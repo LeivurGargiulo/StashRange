@@ -19,6 +19,8 @@ public final class ClientConfig {
     public TreeSet<Integer> lockedSlots = new TreeSet<>();
     /** Play the flying-item particles and the pickup sound. */
     public boolean animation = true;
+    /** Tint the whole locked slot red; off = only the small corner mark (the default). */
+    public boolean lockTintSlot = false;
     /** Play the pickup sound after a quick stack or restock. */
     public boolean sound = true;
     /** The unload button was already set to hidden once (first run), so the player's later choice is respected. */
@@ -85,7 +87,7 @@ public final class ClientConfig {
         lockedSlots.clear();
     }
 
-    private static boolean tidyUp() {
+    public static boolean tidyUp() {
         return FabricLoader.getInstance().isModLoaded("tidyup");
     }
 
