@@ -16,7 +16,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import dev.leivur.ui.overlay.ScreenButtons;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -135,12 +135,15 @@ public class StashRangeClient implements ClientModInitializer {
         SpriteIconButton restock = iconButton("restock", tip("stashrange.button.restock", restockKey), b -> request(StashService.RESTOCK));
         SpriteIconButton panel = iconButton("panel", tip("stashrange.button.panel", panelKey),
                 b -> openPanel(client, screen));
-        Screens.getWidgets(screen).add(stack);
-        Screens.getWidgets(screen).add(restock);
-        Screens.getWidgets(screen).add(panel);
-        placeButtons(screen, stack, restock, panel);
-        ScreenEvents.beforeExtract(screen).register((s, graphics, mouseX, mouseY, delta) ->
-                placeButtons(s, stack, restock, panel));
+        // The player can hide or drag each one (Mod Menu, LeivurUI, "Screen buttons").
+        addButton(screen, "stack", "Quick stack", stack, 0);
+        addButton(screen, "restock", "Restock", restock, 1);
+        addButton(screen, "panel", "Stash panel", panel, 2);
+    }
+
+    private static void addButton(Screen screen, String id, String name, SpriteIconButton button, int index) {
+        ScreenButtons.add(screen, StashRange.MOD_ID + ":" + id, Component.literal("StashRange: " + name), button,
+                () -> defaultPos(screen, index));
     }
 
     private static Component tip(String key, KeyMapping mapping) {
@@ -150,15 +153,10 @@ public class StashRangeClient implements ClientModInitializer {
     }
 
     /** Stacked bottom-up from the window's bottom edge, level with the left side, like ChestToShulker's button. */
-    private static void placeButtons(Screen screen, SpriteIconButton... buttons) {
+    private static int[] defaultPos(Screen screen, int index) {
         AbstractContainerScreenAccessor win = (AbstractContainerScreenAccessor) screen;
-        int x = Math.max(2, win.stashrange$leftPos() - BUTTON_SIZE - 2);
-        int y = win.stashrange$topPos() + win.stashrange$imageHeight() - BUTTON_SIZE;
-        for (SpriteIconButton b : buttons) {
-            b.setX(x);
-            b.setY(y);
-            y -= BUTTON_SIZE + 2;
-        }
+        return new int[]{Math.max(2, win.stashrange$leftPos() - BUTTON_SIZE - 2),
+                win.stashrange$topPos() + win.stashrange$imageHeight() - BUTTON_SIZE - index * (BUTTON_SIZE + 2)};
     }
 
     /** Sends a quick stack or restock request for the saved locked slots. */
