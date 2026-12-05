@@ -69,7 +69,7 @@ public final class ShulkerOps {
     }
 
     /**
-     * Runs extract then insert against one container.
+     * Fills the container's shulkers with the player's loose items that they already hold. Shulkers are never emptied.
      *
      * @param invSlots player slots that may be touched (hotbar rule and locks already applied)
      * @return number of items moved; item types that moved are added to {@code movedTypes}
@@ -77,12 +77,6 @@ public final class ShulkerOps {
     public static int pass(Container inv, IntPredicate invSlots, Container target, Predicate<ItemStack> allowed,
                            boolean skipUniform, Set<Item> movedTypes) {
         int moved = 0;
-        // extract: the player's shulkers only. The container's own shulkers are already in it, nothing moves, so
-        // their contents are not pulled out here (that belongs to sorting the container, which TidyUp does).
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            if (invSlots.test(i)) moved += extract(inv.getItem(i), target, allowed, skipUniform, movedTypes);
-        }
-
         // insert: loose player items into container shulkers that already hold them
         for (int i = 0; i < inv.getContainerSize(); i++) {
             if (!invSlots.test(i)) continue;
@@ -115,26 +109,6 @@ public final class ShulkerOps {
         return moved;
     }
 
-    private static int extract(ItemStack box, Container target, Predicate<ItemStack> allowed, boolean skipUniform, Set<Item> movedTypes) {
-        if (!eligible(box, skipUniform)) return 0;
-        NonNullList<ItemStack> inner = read(box);
-        int moved = 0;
-        boolean changed = false;
-        for (int k = 0; k < inner.size(); k++) {
-            ItemStack in = inner.get(k);
-            if (in.isEmpty() || !allowed.test(in) || !hasLoose(target, in)) continue;
-            int before = in.getCount();
-            ItemStack rest = HopperBlockEntity.addItem(null, target, in.copy(), null);
-            int done = before - rest.getCount();
-            if (done <= 0) continue;
-            inner.set(k, rest.isEmpty() ? ItemStack.EMPTY : rest);
-            moved += done;
-            changed = true;
-            if (movedTypes != null) movedTypes.add(in.getItem());
-        }
-        if (changed) write(box, inner);
-        return moved;
-    }
 
     /** Partial stacks first, then empty slots; whatever does not fit stays in {@code rest}. */
     static void insert(NonNullList<ItemStack> inner, ItemStack rest) {

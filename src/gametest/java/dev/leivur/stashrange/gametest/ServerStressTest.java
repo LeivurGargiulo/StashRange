@@ -396,7 +396,7 @@ public class ServerStressTest implements ModInitializer {
         return n;
     }
 
-    /** Shulker-aware quick stack in an isolated spot: extract from shulkers, insert into container shulkers, skip uniform. */
+    /** Shulker-aware quick stack in an isolated spot: insert into container shulkers (never extract), skip uniform. */
     private void shulkers() {
         int x = 2000, z = 2000;
         level.setChunkForced(x >> 4, z >> 4, true);
@@ -424,8 +424,8 @@ public class ServerStressTest implements ModInitializer {
         StashRange.handle(player, StashService.STACK, 0L, "");
         long cobble = 0;
         for (int i = 0; i < chest.getContainerSize(); i++) if (chest.getItem(i).is(Items.COBBLESTONE)) cobble += chest.getItem(i).getCount();
-        check(cobble == 50, "cobblestone should come out of the player's shulker, chest has " + cobble);
-        check(held(player.getInventory().getItem(9), Items.COBBLESTONE) == 0 && held(player.getInventory().getItem(9), Items.DIRT) == 3, "player shulker contents wrong");
+        check(cobble == 10, "a player shulker was emptied into the chest, chest has " + cobble);
+        check(held(player.getInventory().getItem(9), Items.COBBLESTONE) == 40 && held(player.getInventory().getItem(9), Items.DIRT) == 3, "player shulker contents changed");
         check(held(player.getInventory().getItem(10), Items.SAND) == 27 * 64, "uniform shulker was touched");
         check(held(chest.getItem(1), Items.IRON_INGOT) == 12, "iron should be inside the chest shulker: " + held(chest.getItem(1), Items.IRON_INGOT));
         check(player.getInventory().getItem(12).is(Items.EMERALD), "unmatched emerald should stay");
@@ -433,6 +433,17 @@ public class ServerStressTest implements ModInitializer {
         log("shulker stack ok");
         shulkerFuzz(pos);
         stage = 6;
+    }
+
+    private static long inner(List<Container> boxes, Container inv) {
+        long n = 0;
+        List<ItemStack> all = new java.util.ArrayList<>();
+        for (Container c : boxes) for (int i = 0; i < c.getContainerSize(); i++) all.add(c.getItem(i));
+        for (int i = 0; i < inv.getContainerSize(); i++) all.add(inv.getItem(i));
+        for (ItemStack s : all)
+            if (dev.leivur.stashrange.logic.ShulkerOps.isShulker(s))
+                for (ItemStack in : dev.leivur.stashrange.logic.ShulkerOps.read(s)) n += in.getCount();
+        return n;
     }
 
     private static void deep(Map<String, Long> m, ItemStack s) {
@@ -493,11 +504,13 @@ public class ServerStressTest implements ModInitializer {
             for (Container c : boxes) for (int i = 0; i < c.getContainerSize(); i++) deep(before, c.getItem(i));
             for (int i = 0; i < inv.getContainerSize(); i++) deep(before, inv.getItem(i));
             String pre = layout(boxes, inv);
+            long innerBefore = inner(boxes, inv);
             StashRange.handle(player, StashService.STACK, rnd.nextLong() & ((1L << 36) - 1), "");
             Map<String, Long> after = new java.util.TreeMap<>();
             for (Container c : boxes) for (int i = 0; i < c.getContainerSize(); i++) deep(after, c.getItem(i));
             for (int i = 0; i < inv.getContainerSize(); i++) deep(after, inv.getItem(i));
             check(after.equals(before), "shulker fuzz lost/duplicated items at run " + n + " extract=" + cfg.shulkerExtract);
+            check(inner(boxes, inv) >= innerBefore, "a quick stack emptied a shulker at run " + n);
             if (!layout(boxes, inv).equals(pre)) changed++;
             for (Container c : boxes) for (int i = 0; i < c.getContainerSize(); i++) checkBoxLimits(c.getItem(i), n);
             for (int i = 0; i < 36; i++) checkBoxLimits(inv.getItem(i), n);

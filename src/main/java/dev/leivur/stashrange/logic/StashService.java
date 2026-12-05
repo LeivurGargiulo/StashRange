@@ -67,9 +67,11 @@ public final class StashService {
                     && (lockedMask & (1L << i)) == 0;
             Set<Item> movedTypes = new HashSet<>();
             for (Source src : sources) {
-                int n = StashOps.stack(inv, stackSlots, src.container(), allowed, movedTypes);
+                // shulkers first: items that a container shulker already holds stay inside shulkers
+                int n = 0;
                 if (cfg.shulkerExtract)
                     n += ShulkerOps.pass(inv, stackSlots, src.container(), allowed, cfg.shulkerSkipUniformFull, movedTypes);
+                n += StashOps.stack(inv, stackSlots, src.container(), allowed, movedTypes);
                 if (n > 0) {
                     moved += n;
                     touchedSet.add(src.pos());
