@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+- Unload button (moved here from ChestToShulker): with a chest, double chest or barrel open, empties up to 2 full shulker boxes of your inventory into it, instantly. Whatever does not fit stays in its shulker. Respects locked slots and the item blacklist. Hidden by default: turn it on in LeivurUI, "Screen buttons" (without LeivurUI it is always shown).
+- New server options `shulkerExtract` and `shulkerSkipUniformFull`: Quick stack also empties the shulkers you carry into containers that already hold the item loose, and puts your loose items into container shulkers that already hold them (works with EasyShulkerBoxes). Shulkers completely full of one item are left alone by default. Shulkers already inside a container are never emptied by a quick stack.
+
 ## 0.3.0
 - Fix: Restock after a Quick stack said "nothing to move" because it only completed stacks you still carried. New server option `restockMode` (`TOP_UP`, `FILL` default, `TAKE_ALL`); `FILL` brings back item types you carry or just stashed into free main-inventory slots.
 - The "nothing" message now says why: no containers within N blocks, nothing to stack, or no stack to top up. A request during the cooldown now says so instead of doing nothing silently.

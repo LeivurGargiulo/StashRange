@@ -43,5 +43,10 @@
   "stashrange.screen_button.stack": "StashRange: quick stack",
   "stashrange.screen_button.restock": "StashRange: restock",
   "stashrange.screen_button.panel": "StashRange: panel",
-  "stashrange.need_leivurui": "StashRange: install LeivurUI to open the panel."
+  "stashrange.need_leivurui": "StashRange: install LeivurUI to open the panel.",
+  "stashrange.screen_button.unload": "StashRange: unload shulkers",
+  "stashrange.button.unload": "Empty full shulker boxes into this chest",
+  "stashrange.unload.done": "Moved %s items from %s shulker(s) into the chest",
+  "stashrange.unload.no_shulkers": "No full shulker boxes in your inventory",
+  "stashrange.unload.chest_full": "The chest has no room"
 }

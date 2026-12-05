@@ -21,6 +21,8 @@ public final class ClientConfig {
     public boolean animation = true;
     /** Play the pickup sound after a quick stack or restock. */
     public boolean sound = true;
+    /** The unload button was already set to hidden once (first run), so the player's later choice is respected. */
+    public boolean unloadButtonSeeded = false;
 
     public static ClientConfig get() {
         return instance;

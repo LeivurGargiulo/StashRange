@@ -68,6 +68,8 @@ public final class StashService {
             Set<Item> movedTypes = new HashSet<>();
             for (Source src : sources) {
                 int n = StashOps.stack(inv, stackSlots, src.container(), allowed, movedTypes);
+                if (cfg.shulkerExtract)
+                    n += ShulkerOps.pass(inv, stackSlots, src.container(), allowed, cfg.shulkerSkipUniformFull, movedTypes);
                 if (n > 0) {
                     moved += n;
                     touchedSet.add(src.pos());

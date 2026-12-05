@@ -43,5 +43,10 @@
   "stashrange.screen_button.stack": "StashRange: guardar rápido",
   "stashrange.screen_button.restock": "StashRange: reponer",
   "stashrange.screen_button.panel": "StashRange: panel",
-  "stashrange.need_leivurui": "StashRange: instalá LeivurUI para abrir el panel."
+  "stashrange.need_leivurui": "StashRange: instalá LeivurUI para abrir el panel.",
+  "stashrange.screen_button.unload": "StashRange: descargar shulkers",
+  "stashrange.button.unload": "Vaciar las shulkers llenas en este cofre",
+  "stashrange.unload.done": "Se pasaron %s items de %s shulker(s) al cofre",
+  "stashrange.unload.no_shulkers": "No hay shulkers llenas en tu inventario",
+  "stashrange.unload.chest_full": "El cofre no tiene lugar"
 }

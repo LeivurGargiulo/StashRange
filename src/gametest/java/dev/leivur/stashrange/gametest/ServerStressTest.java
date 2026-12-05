@@ -65,7 +65,8 @@ public class ServerStressTest implements ModInitializer {
             else if (stage == 2 && ticks == 70) restockRun();
             else if (stage == 3 && ticks == 85) bringBack();
             else if (stage == 4 && ticks == 90) fuzz();
-            else if (stage == 5 && ticks == 95) finish();
+            else if (stage == 5 && ticks == 95) shulkers();
+            else if (stage == 6 && ticks == 100) finish();
         } catch (Throwable t) {
             t.printStackTrace();
             fail("exception " + t);
@@ -379,6 +380,186 @@ public class ServerStressTest implements ModInitializer {
             if (level.getBlockEntity(pos) instanceof Container c)
                 for (int i = 0; i < c.getContainerSize(); i++)
                     if (c.getItem(i).getCount() > c.getItem(i).getMaxStackSize()) { fail(where + ": chest stack over limit at " + pos); return; }
+        }
+    }
+
+    private static ItemStack box(net.minecraft.world.item.Item item, ItemStack... inside) {
+        ItemStack b = new ItemStack(item);
+        b.set(net.minecraft.core.component.DataComponents.CONTAINER,
+                net.minecraft.world.item.component.ItemContainerContents.fromItems(java.util.List.of(inside)));
+        return b;
+    }
+
+    private static long held(ItemStack box, Item item) {
+        long n = 0;
+        for (ItemStack s : dev.leivur.stashrange.logic.ShulkerOps.read(box)) if (s.is(item)) n += s.getCount();
+        return n;
+    }
+
+    /** Shulker-aware quick stack in an isolated spot: extract from shulkers, insert into container shulkers, skip uniform. */
+    private void shulkers() {
+        int x = 2000, z = 2000;
+        level.setChunkForced(x >> 4, z >> 4, true);
+        level.getChunk(x >> 4, z >> 4);
+        BlockPos pos = new BlockPos(x, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) + 1, z);
+        level.setBlock(pos, Blocks.CHEST.defaultBlockState(), 2);
+        Container chest = (Container) level.getBlockEntity(pos);
+        player.setPos(x + 0.5, pos.getY(), z + 3.5);
+        player.getInventory().clearContent();
+        StashConfig cfg = StashConfig.get();
+        cfg.cooldownTicks = 0;
+        cfg.shulkerExtract = true;
+        cfg.shulkerSkipUniformFull = true;
+        ItemStack[] sand = new ItemStack[27];
+        java.util.Arrays.fill(sand, new ItemStack(Items.SAND, 64));
+        chest.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+        chest.setItem(1, box(Items.DYED_SHULKER_BOX.red(), new ItemStack(Items.IRON_INGOT, 5)));
+        chest.setItem(2, new ItemStack(Items.SAND, 1));
+        chest.setItem(3, new ItemStack(Items.GOLD_INGOT, 1));
+        chest.setItem(4, box(Items.DYED_SHULKER_BOX.blue(), new ItemStack(Items.GOLD_INGOT, 3))); // already in the container: stays
+        player.getInventory().setItem(9, box(Items.SHULKER_BOX, new ItemStack(Items.COBBLESTONE, 40), new ItemStack(Items.DIRT, 3)));
+        player.getInventory().setItem(10, box(Items.SHULKER_BOX, sand));
+        player.getInventory().setItem(11, new ItemStack(Items.IRON_INGOT, 7));
+        player.getInventory().setItem(12, new ItemStack(Items.EMERALD, 2));
+        StashRange.handle(player, StashService.STACK, 0L, "");
+        long cobble = 0;
+        for (int i = 0; i < chest.getContainerSize(); i++) if (chest.getItem(i).is(Items.COBBLESTONE)) cobble += chest.getItem(i).getCount();
+        check(cobble == 50, "cobblestone should come out of the player's shulker, chest has " + cobble);
+        check(held(player.getInventory().getItem(9), Items.COBBLESTONE) == 0 && held(player.getInventory().getItem(9), Items.DIRT) == 3, "player shulker contents wrong");
+        check(held(player.getInventory().getItem(10), Items.SAND) == 27 * 64, "uniform shulker was touched");
+        check(held(chest.getItem(1), Items.IRON_INGOT) == 12, "iron should be inside the chest shulker: " + held(chest.getItem(1), Items.IRON_INGOT));
+        check(player.getInventory().getItem(12).is(Items.EMERALD), "unmatched emerald should stay");
+        check(held(chest.getItem(4), Items.GOLD_INGOT) == 3, "a container shulker was emptied by a quick stack");
+        log("shulker stack ok");
+        shulkerFuzz(pos);
+        stage = 6;
+    }
+
+    private static void deep(Map<String, Long> m, ItemStack s) {
+        if (s.isEmpty()) return;
+        if (dev.leivur.stashrange.logic.ShulkerOps.isShulker(s)) {
+            ItemStack bare = s.copy();
+            bare.remove(net.minecraft.core.component.DataComponents.CONTAINER);
+            m.merge("BOX " + s.getItem() + "#" + bare.getComponentsPatch().hashCode(), 1L, Long::sum);
+            for (ItemStack in : dev.leivur.stashrange.logic.ShulkerOps.read(s)) deep(m, in);
+        } else {
+            m.merge(s.getItem() + "#" + s.getComponentsPatch().hashCode(), (long) s.getCount(), Long::sum);
+        }
+    }
+
+    private ItemStack fuzzBox(Random rnd, Item[] types) {
+        ItemStack[] inner = new ItemStack[27];
+        java.util.Arrays.fill(inner, ItemStack.EMPTY);
+        int kind = rnd.nextInt(4);
+        if (kind == 1) {
+            Item it = types[rnd.nextInt(types.length)];
+            for (int i = 0; i < 27; i++) inner[i] = new ItemStack(it, it.getDefaultMaxStackSize());
+        } else if (kind >= 2) {
+            for (int i = 0; i < 27; i++)
+                if (rnd.nextInt(3) == 0) { Item it = types[rnd.nextInt(types.length)]; inner[i] = new ItemStack(it, 1 + rnd.nextInt(it.getDefaultMaxStackSize())); }
+        }
+        return box(Items.SHULKER_BOX, inner);
+    }
+
+    /** Random quick stacks over a chest, a barrel and a double chest, shulkers everywhere: totals incl. contents conserved. */
+    private void shulkerFuzz(BlockPos base) {
+        Item[] types = {Items.COBBLESTONE, Items.DIRT, Items.SAND, Items.IRON_INGOT, Items.GOLD_INGOT, Items.BREAD};
+        BlockPos barrelPos = base.offset(3, 0, 0), dl = base.offset(-4, 0, 0), dr = dl.east().east();
+        level.setBlock(barrelPos, Blocks.BARREL.defaultBlockState(), 2);
+        level.setBlock(dl, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.LEFT), 2);
+        level.setBlock(dl.east(), Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.RIGHT), 2);
+        List<Container> boxes = List.of((Container) level.getBlockEntity(base), (Container) level.getBlockEntity(barrelPos),
+                (Container) level.getBlockEntity(dl), (Container) level.getBlockEntity(dl.east()));
+        StashConfig cfg = StashConfig.get();
+        cfg.cooldownTicks = 0;
+        Random rnd = new Random(77);
+        var inv = player.getInventory();
+        int runs = 300, changed = 0;
+        for (int n = 0; n < runs && !failed; n++) {
+            cfg.shulkerExtract = rnd.nextBoolean();
+            cfg.shulkerSkipUniformFull = rnd.nextBoolean();
+            for (Container c : boxes)
+                for (int i = 0; i < c.getContainerSize(); i++) {
+                    int r = rnd.nextInt(10);
+                    c.setItem(i, r < 3 ? new ItemStack(types[rnd.nextInt(types.length)], 1 + rnd.nextInt(30)) : r == 3 ? fuzzBox(rnd, types) : ItemStack.EMPTY);
+                }
+            inv.clearContent();
+            for (int i = 0; i < 36; i++) {
+                int r = rnd.nextInt(10);
+                if (r < 3) inv.setItem(i, new ItemStack(types[rnd.nextInt(types.length)], 1 + rnd.nextInt(30)));
+                else if (r == 3) inv.setItem(i, fuzzBox(rnd, types));
+            }
+            Map<String, Long> before = new java.util.TreeMap<>();
+            for (Container c : boxes) for (int i = 0; i < c.getContainerSize(); i++) deep(before, c.getItem(i));
+            for (int i = 0; i < inv.getContainerSize(); i++) deep(before, inv.getItem(i));
+            String pre = layout(boxes, inv);
+            StashRange.handle(player, StashService.STACK, rnd.nextLong() & ((1L << 36) - 1), "");
+            Map<String, Long> after = new java.util.TreeMap<>();
+            for (Container c : boxes) for (int i = 0; i < c.getContainerSize(); i++) deep(after, c.getItem(i));
+            for (int i = 0; i < inv.getContainerSize(); i++) deep(after, inv.getItem(i));
+            check(after.equals(before), "shulker fuzz lost/duplicated items at run " + n + " extract=" + cfg.shulkerExtract);
+            if (!layout(boxes, inv).equals(pre)) changed++;
+            for (Container c : boxes) for (int i = 0; i < c.getContainerSize(); i++) checkBoxLimits(c.getItem(i), n);
+            for (int i = 0; i < 36; i++) checkBoxLimits(inv.getItem(i), n);
+        }
+        // unload button: a chest menu over the real container, random locks and a random blacklist
+        int unloaded = 0;
+        for (int n = 0; n < 150 && !failed; n++) {
+            Container c = boxes.get(rnd.nextInt(boxes.size()));
+            for (int i = 0; i < c.getContainerSize(); i++) {
+                int r = rnd.nextInt(10);
+                c.setItem(i, r < 4 ? new ItemStack(types[rnd.nextInt(types.length)], 1 + rnd.nextInt(60)) : ItemStack.EMPTY);
+            }
+            inv.clearContent();
+            for (int i = 0; i < 36; i++) {
+                ItemStack[] full = new ItemStack[27];
+                Item it = types[rnd.nextInt(types.length)];
+                for (int k = 0; k < 27; k++) full[k] = new ItemStack(it, it.getDefaultMaxStackSize());
+                if (rnd.nextInt(4) == 0) inv.setItem(i, box(Items.SHULKER_BOX, full));
+                else if (rnd.nextInt(4) == 0) inv.setItem(i, fuzzBox(rnd, types));
+            }
+            cfg.blacklist = rnd.nextBoolean() ? new java.util.ArrayList<>(List.of("minecraft:dirt")) : new java.util.ArrayList<>();
+            Map<String, Long> before = new java.util.TreeMap<>();
+            for (Container k : boxes) for (int i = 0; i < k.getContainerSize(); i++) deep(before, k.getItem(i));
+            for (int i = 0; i < inv.getContainerSize(); i++) deep(before, inv.getItem(i));
+            String pre = layout(boxes, inv);
+            player.containerMenu = net.minecraft.world.inventory.ChestMenu.threeRows(300 + n, inv, c);
+            long locked = rnd.nextLong() & ((1L << 36) - 1);
+            StashRange.unload(player, locked);
+            Map<String, Long> after = new java.util.TreeMap<>();
+            for (Container k : boxes) for (int i = 0; i < k.getContainerSize(); i++) deep(after, k.getItem(i));
+            for (int i = 0; i < inv.getContainerSize(); i++) deep(after, inv.getItem(i));
+            check(after.equals(before), "unload lost/duplicated items at run " + n);
+            if (!layout(boxes, inv).equals(pre)) unloaded++;
+            for (int i = 0; i < 36; i++) checkBoxLimits(inv.getItem(i), n);
+        }
+        cfg.blacklist = new java.util.ArrayList<>();
+        check(unloaded > 30, "unload fuzz barely exercised: " + unloaded);
+        log("unload fuzz ok (" + unloaded + " effective)");
+        cfg.shulkerExtract = false;
+        log("shulker fuzz ok (" + runs + " runs, state changed in " + changed + ")");
+        check(changed > 100, "shulker fuzz barely exercised: " + changed);
+    }
+
+    private static String layout(List<Container> boxes, net.minecraft.world.entity.player.Inventory inv) {
+        StringBuilder sb = new StringBuilder();
+        for (Container c : boxes) for (int i = 0; i < c.getContainerSize(); i++) sb.append(slotText(c.getItem(i))).append(';');
+        for (int i = 0; i < inv.getContainerSize(); i++) sb.append(slotText(inv.getItem(i))).append(';');
+        return sb.toString();
+    }
+
+    private static String slotText(ItemStack s) {
+        if (!dev.leivur.stashrange.logic.ShulkerOps.isShulker(s)) return s.getCount() + "x" + s.getItem();
+        StringBuilder sb = new StringBuilder("[");
+        for (ItemStack in : dev.leivur.stashrange.logic.ShulkerOps.read(s)) sb.append(in.getCount()).append('x').append(in.getItem()).append(',');
+        return sb.append(']').toString();
+    }
+
+    private void checkBoxLimits(ItemStack s, int run) {
+        if (!dev.leivur.stashrange.logic.ShulkerOps.isShulker(s)) return;
+        for (ItemStack in : dev.leivur.stashrange.logic.ShulkerOps.read(s)) {
+            check(!dev.leivur.stashrange.logic.ShulkerOps.isShulker(in), "shulker inside shulker at run " + run);
+            check(in.getCount() <= in.getMaxStackSize(), "inner stack over max at run " + run);
         }
     }
 

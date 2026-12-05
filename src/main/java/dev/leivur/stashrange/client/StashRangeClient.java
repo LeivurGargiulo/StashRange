@@ -86,6 +86,11 @@ public class StashRangeClient implements ClientModInitializer {
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+            if (screen instanceof net.minecraft.client.gui.screens.inventory.ContainerScreen cs
+                    && cs.getMenu() instanceof net.minecraft.world.inventory.ChestMenu) {
+                addUnloadButton(screen);
+                return;
+            }
             if (!(screen instanceof InventoryScreen invScreen)) return;
             addInventoryButtons(client, screen);
             ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
@@ -137,6 +142,20 @@ public class StashRangeClient implements ClientModInitializer {
         addButton(screen, "stack", stack, 0);
         addButton(screen, "restock", restock, 1);
         addButton(screen, "panel", panel, 2);
+    }
+
+    /** Chest, double chest or barrel: a button on the left of the window, aligned with its top edge. Hidden by default. */
+    private static void addUnloadButton(Screen screen) {
+        SpriteIconButton unload = iconButton("unload", Component.translatable("stashrange.button.unload"), b -> sendUnload());
+        UiButtons.add(screen, StashRange.MOD_ID + ":unload", "stashrange.screen_button.unload", unload, () -> {
+            AbstractContainerScreenAccessor win = (AbstractContainerScreenAccessor) screen;
+            return new int[]{Math.max(2, win.stashrange$leftPos() - BUTTON_SIZE - 2), win.stashrange$topPos()};
+        }, true);
+    }
+
+    public static void sendUnload() {
+        if (ClientPlayNetworking.canSend(dev.leivur.stashrange.net.UnloadRequest.TYPE))
+            ClientPlayNetworking.send(new dev.leivur.stashrange.net.UnloadRequest(ClientConfig.get().lockedMask()));
     }
 
     private static void addButton(Screen screen, String id, SpriteIconButton button, int index) {

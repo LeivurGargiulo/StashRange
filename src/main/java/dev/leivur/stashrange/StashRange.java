@@ -7,6 +7,8 @@ import dev.leivur.stashrange.logic.StashService;
 import dev.leivur.stashrange.net.StashInfo;
 import dev.leivur.stashrange.net.StashRequest;
 import dev.leivur.stashrange.net.StashResult;
+import dev.leivur.stashrange.net.UnloadRequest;
+import dev.leivur.stashrange.logic.ShulkerUnloader;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -29,11 +31,14 @@ public class StashRange implements ModInitializer {
     public void onInitialize() {
         StashConfig.load();
         PayloadTypeRegistry.serverboundPlay().register(StashRequest.TYPE, StashRequest.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(UnloadRequest.TYPE, UnloadRequest.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(StashResult.TYPE, StashResult.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(StashInfo.TYPE, StashInfo.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(StashRequest.TYPE, (payload, context) ->
                 context.server().execute(() -> handle(context.player(), payload.mode(), payload.lockedMask(), payload.itemId())));
+        ServerPlayNetworking.registerGlobalReceiver(UnloadRequest.TYPE, (payload, context) ->
+                context.server().execute(() -> unload(context.player(), payload.lockedMask())));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sendInfo(handler.getPlayer()));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             COOLDOWN.remove(handler.getPlayer().getUUID());
@@ -92,6 +97,40 @@ public class StashRange implements ModInitializer {
             player.sendSystemMessage(Component.translatable(result.messageKey(), result.messageArgs()), true);
         }
         return result;
+    }
+
+    /**
+     * The unload button: with a chest, double chest or barrel open, empties up to two full shulker boxes of the
+     * inventory into it. Shares the cooldown, the switches and the item blacklist with the quick stack.
+     */
+    public static void unload(ServerPlayer player, long lockedMask) {
+        if (!player.isAlive() || player.isSpectator() || player.hasDisconnected()) return;
+        StashConfig cfg = StashConfig.get();
+        if (!cfg.enabled) {
+            tell(player, "stashrange.disabled");
+            return;
+        }
+        if (cfg.disabledDimensions.contains(player.level().dimension().identifier().toString())) {
+            tell(player, "stashrange.disabled_here");
+            return;
+        }
+        if (!(player.containerMenu instanceof net.minecraft.world.inventory.ChestMenu menu) || !menu.stillValid(player)) return;
+        long now = player.level().getGameTime();
+        Long until = COOLDOWN.get(player.getUUID());
+        if (until != null && now < until) {
+            tell(player, "stashrange.cooldown");
+            return;
+        }
+        COOLDOWN.put(player.getUUID(), now + Math.min(cfg.cooldownTicks, 10));
+        ShulkerUnloader.Result r = ShulkerUnloader.unload(player.getInventory(), i -> i < 36 && (lockedMask & (1L << i)) == 0,
+                menu.getContainer(),
+                s -> !cfg.blacklist.contains(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(s.getItem()).toString()));
+        menu.broadcastChanges();
+        player.sendSystemMessage(switch (r.status()) {
+            case NO_SHULKERS -> Component.translatable("stashrange.unload.no_shulkers");
+            case CHEST_FULL -> Component.translatable("stashrange.unload.chest_full");
+            case OK -> Component.translatable("stashrange.unload.done", r.moved(), r.shulkers());
+        }, true);
     }
 
     private static void tell(ServerPlayer player, String key) {
