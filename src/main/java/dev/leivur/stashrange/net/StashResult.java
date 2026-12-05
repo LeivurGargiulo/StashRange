@@ -12,7 +12,7 @@ import java.util.List;
 /** S2C: what the server decided. The client only renders it. */
 public record StashResult(int mode, int itemsMoved, int containers, List<BlockPos> touched, int found, int range)
         implements CustomPacketPayload {
-    public static final Type<StashResult> TYPE = new Type<>(Identifier.fromNamespaceAndPath("stashrange", "result"));
+    public static final Type<StashResult> TYPE = new Type<>(Identifier.fromNamespaceAndPath("stashrange", "result_v2"));
     public static final StreamCodec<RegistryFriendlyByteBuf, StashResult> CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, StashResult::mode,
             ByteBufCodecs.VAR_INT, StashResult::itemsMoved,

@@ -8,7 +8,7 @@ import net.minecraft.resources.Identifier;
 
 /** C2S: one request does the whole job. {@code lockedMask} bit i = inventory slot i is protected. */
 public record StashRequest(int mode, long lockedMask, String itemId) implements CustomPacketPayload {
-    public static final Type<StashRequest> TYPE = new Type<>(Identifier.fromNamespaceAndPath("stashrange", "request"));
+    public static final Type<StashRequest> TYPE = new Type<>(Identifier.fromNamespaceAndPath("stashrange", "request_v2"));
     public static final StreamCodec<RegistryFriendlyByteBuf, StashRequest> CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, StashRequest::mode,
             ByteBufCodecs.VAR_LONG, StashRequest::lockedMask,

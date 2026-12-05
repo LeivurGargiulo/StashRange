@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.2
+- Network channel ids now end in `_v2`. Clients on an older jar no longer share a channel with the server, so the mod stays inactive for them instead of causing a decode error. Client and server must both be 0.6.2.
+
 ## 0.5.0
 - Unload button (moved here from ChestToShulker): with a chest, double chest or barrel open, empties up to 2 full shulker boxes of your inventory into it, instantly. Whatever does not fit stays in its shulker. Respects locked slots and the item blacklist. Hidden by default: turn it on in LeivurUI, "Screen buttons" (without LeivurUI it is always shown).
 - New server options `shulkerExtract` and `shulkerSkipUniformFull`: Quick stack also empties the shulkers you carry into containers that already hold the item loose, and puts your loose items into container shulkers that already hold them (works with EasyShulkerBoxes). Shulkers completely full of one item are left alone by default. Shulkers already inside a container are never emptied by a quick stack.
