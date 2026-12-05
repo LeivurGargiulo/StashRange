@@ -42,5 +42,6 @@
   "stashrange.disabled_here": "StashRange está desactivado en esta dimensión",
   "stashrange.screen_button.stack": "StashRange: guardar rápido",
   "stashrange.screen_button.restock": "StashRange: reponer",
-  "stashrange.screen_button.panel": "StashRange: panel"
+  "stashrange.screen_button.panel": "StashRange: panel",
+  "stashrange.need_leivurui": "StashRange: instalá LeivurUI para abrir el panel."
 }

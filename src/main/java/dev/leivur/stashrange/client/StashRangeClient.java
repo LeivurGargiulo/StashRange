@@ -114,7 +114,7 @@ public class StashRangeClient implements ClientModInitializer {
     private static void openPanel(Minecraft client, Screen from) {
         if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("leivurui")) {
             if (client.player != null) client.player.sendOverlayMessage(
-                    Component.literal("StashRange: install LeivurUI to open the panel."));
+                    Component.translatable("stashrange.need_leivurui"));
             return;
         }
         client.setScreenAndShow(new StashPanelScreen(from));
