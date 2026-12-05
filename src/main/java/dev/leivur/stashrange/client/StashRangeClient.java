@@ -136,13 +136,13 @@ public class StashRangeClient implements ClientModInitializer {
         SpriteIconButton panel = iconButton("panel", tip("stashrange.button.panel", panelKey),
                 b -> openPanel(client, screen));
         // The player can hide or drag each one (Mod Menu, LeivurUI, "Screen buttons").
-        addButton(screen, "stack", "Quick stack", stack, 0);
-        addButton(screen, "restock", "Restock", restock, 1);
-        addButton(screen, "panel", "Stash panel", panel, 2);
+        addButton(screen, "stack", stack, 0);
+        addButton(screen, "restock", restock, 1);
+        addButton(screen, "panel", panel, 2);
     }
 
-    private static void addButton(Screen screen, String id, String name, SpriteIconButton button, int index) {
-        ScreenButtons.add(screen, StashRange.MOD_ID + ":" + id, Component.literal("StashRange: " + name), button,
+    private static void addButton(Screen screen, String id, SpriteIconButton button, int index) {
+        ScreenButtons.add(screen, StashRange.MOD_ID + ":" + id, Component.translatable("stashrange.screen_button." + id), button,
                 () -> defaultPos(screen, index));
     }
 

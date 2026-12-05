@@ -39,5 +39,8 @@
   "stashrange.no_containers": "No hay contenedores a menos de %s bloques",
   "stashrange.cooldown": "Esperá un momento antes de volver a usarlo",
   "stashrange.disabled": "StashRange está desactivado en este servidor",
-  "stashrange.disabled_here": "StashRange está desactivado en esta dimensión"
+  "stashrange.disabled_here": "StashRange está desactivado en esta dimensión",
+  "stashrange.screen_button.stack": "StashRange: guardar rápido",
+  "stashrange.screen_button.restock": "StashRange: reponer",
+  "stashrange.screen_button.panel": "StashRange: panel"
 }
