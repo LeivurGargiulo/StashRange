@@ -16,7 +16,6 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import dev.leivur.ui.overlay.ScreenButtons;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -142,7 +141,7 @@ public class StashRangeClient implements ClientModInitializer {
     }
 
     private static void addButton(Screen screen, String id, SpriteIconButton button, int index) {
-        ScreenButtons.add(screen, StashRange.MOD_ID + ":" + id, Component.translatable("stashrange.screen_button." + id), button,
+        UiButtons.add(screen, StashRange.MOD_ID + ":" + id, "stashrange.screen_button." + id, button,
                 () -> defaultPos(screen, index));
     }
 
