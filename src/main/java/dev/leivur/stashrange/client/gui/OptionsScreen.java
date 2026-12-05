@@ -26,8 +26,8 @@ public final class OptionsScreen {
                 .tooltip(Component.translatable("stashrange.options.animation_tip"))
                 .toggle(Component.translatable("stashrange.options.sound"), () -> c.sound, v -> c.sound = v, true)
                 .tooltip(Component.translatable("stashrange.options.sound_tip"))
-                .action(Component.translatable("stashrange.options.clear_locks", c.lockedSlots.size()), () -> {
-                    c.lockedSlots.clear();
+                .action(Component.translatable("stashrange.options.clear_locks", c.lockCount()), () -> {
+                    c.clearLocks();
                     ClientConfig.save();
                     Minecraft.getInstance().setScreenAndShow(create(parent));
                 })

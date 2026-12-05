@@ -49,7 +49,52 @@ public final class ClientConfig {
         }
     }
 
+    /** Mask sent with every request; TidyUp's locks win when it is installed (one set of locks for both mods). */
     public long lockedMask() {
+        if (tidyUp()) {
+            Object m = tidy("mask");
+            if (m instanceof Long l) {
+                // bit 36 there = offhand, bit 40 here
+                return (l & (1L << 36)) != 0 ? (l & ~(1L << 36)) | (1L << 40) : l;
+            }
+        }
         return dev.leivur.stashrange.client.gui.LockGrid.mask(lockedSlots);
+    }
+
+    public boolean isLocked(int slot) {
+        if (tidyUp() && tidy("isLocked", slot) instanceof Boolean b) return b;
+        return lockedSlots.contains(slot);
+    }
+
+    /** Toggles a slot lock (in TidyUp's store when installed). False when that slot cannot be locked. */
+    public boolean toggleLock(int slot) {
+        if (!dev.leivur.stashrange.client.gui.LockGrid.lockable(slot)) return false;
+        if (tidyUp() && tidy("toggle", slot) != null) return true;
+        return dev.leivur.stashrange.client.gui.LockGrid.toggle(lockedSlots, slot);
+    }
+
+    public int lockCount() {
+        if (tidyUp() && tidy("mask") instanceof Long l) return Long.bitCount(l);
+        return lockedSlots.size();
+    }
+
+    public void clearLocks() {
+        if (tidyUp() && tidy("clear") != null) return;
+        lockedSlots.clear();
+    }
+
+    private static boolean tidyUp() {
+        return FabricLoader.getInstance().isModLoaded("tidyup");
+    }
+
+    /** Calls a static method of TidyUp's LockStore by reflection (it is optional). Null when it fails; void methods return TRUE. */
+    private static Object tidy(String method, int... args) {
+        try {
+            Class<?> c = Class.forName("dev.leivur.tidyup.client.LockStore");
+            Object r = args.length == 0 ? c.getMethod(method).invoke(null) : c.getMethod(method, int.class).invoke(null, args[0]);
+            return r == null ? Boolean.TRUE : r;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
     }
 }

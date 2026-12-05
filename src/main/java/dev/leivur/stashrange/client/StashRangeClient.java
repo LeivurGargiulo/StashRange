@@ -2,7 +2,6 @@ package dev.leivur.stashrange.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.leivur.stashrange.StashRange;
-import dev.leivur.stashrange.client.gui.LockGrid;
 import dev.leivur.stashrange.client.gui.StashPanelScreen;
 import dev.leivur.stashrange.logic.StashService;
 import dev.leivur.stashrange.mixin.AbstractContainerScreenAccessor;
@@ -94,7 +93,7 @@ public class StashRangeClient implements ClientModInitializer {
                 Slot hovered = ((AbstractContainerScreenAccessor) invScreen).stashrange$hoveredSlot();
                 if (hovered == null || !(hovered.container instanceof Inventory)) return true;
                 int slot = hovered.getContainerSlot();
-                if (!LockGrid.toggle(ClientConfig.get().lockedSlots, slot)) return true;
+                if (!ClientConfig.get().toggleLock(slot)) return true;
                 ClientConfig.save();
                 return false; // swallow the click so the item is not picked up
             });
@@ -102,7 +101,7 @@ public class StashRangeClient implements ClientModInitializer {
                 AbstractContainerScreenAccessor win = (AbstractContainerScreenAccessor) invScreen;
                 for (Slot slot : invScreen.getMenu().slots) {
                     if (!(slot.container instanceof Inventory)
-                            || !ClientConfig.get().lockedSlots.contains(slot.getContainerSlot())) continue;
+                            || !ClientConfig.get().isLocked(slot.getContainerSlot())) continue;
                     int x = win.stashrange$leftPos() + slot.x;
                     int y = win.stashrange$topPos() + slot.y;
                     graphics.fill(x, y, x + 16, y + 16, 0x66D03030);

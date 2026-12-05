@@ -53,12 +53,12 @@ public class StashPanelScreen extends LeivurScreen {
         int below = gridBottom() + 6;
         clearButton = this.addRenderableWidget(Widgets.plain(left, below, half, clearText(),
                 Component.translatable("stashrange.panel.clear_tip"), b -> {
-                    ClientConfig.get().lockedSlots.clear();
+                    ClientConfig.get().clearLocks();
                     ClientConfig.save();
                     b.setMessage(clearText());
                     b.active = false;
                 }));
-        clearButton.active = !ClientConfig.get().lockedSlots.isEmpty();
+        clearButton.active = ClientConfig.get().lockCount() > 0;
         this.addRenderableWidget(Widgets.plain(layout.rightX(), below, half,
                 Component.translatable("stashrange.panel.options"), null,
                 b -> this.minecraft.setScreenAndShow(OptionsScreen.create(this))));
@@ -76,7 +76,7 @@ public class StashPanelScreen extends LeivurScreen {
     }
 
     private static Component clearText() {
-        return Component.translatable("stashrange.panel.clear", ClientConfig.get().lockedSlots.size());
+        return Component.translatable("stashrange.panel.clear", ClientConfig.get().lockCount());
     }
 
     private int gridLeft() {
@@ -111,10 +111,10 @@ public class StashPanelScreen extends LeivurScreen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             int slot = slotAt(event.x(), event.y());
-            if (slot >= 0 && LockGrid.toggle(ClientConfig.get().lockedSlots, slot)) {
+            if (slot >= 0 && ClientConfig.get().toggleLock(slot)) {
                 ClientConfig.save();
                 clearButton.setMessage(clearText());
-                clearButton.active = !ClientConfig.get().lockedSlots.isEmpty();
+                clearButton.active = ClientConfig.get().lockCount() > 0;
                 return true;
             }
         }
@@ -152,7 +152,7 @@ public class StashPanelScreen extends LeivurScreen {
     }
 
     private void drawCell(GuiGraphicsExtractor g, Inventory inv, int x, int y, int slot, int hovered) {
-        boolean locked = ClientConfig.get().lockedSlots.contains(slot);
+        boolean locked = ClientConfig.get().isLocked(slot);
         g.fill(x, y, x + CELL, y + CELL, 0xFF373737);
         g.fill(x + 1, y + 1, x + CELL - 1, y + CELL - 1, slot == hovered ? 0xFFA0A0B0 : 0xFF8B8B8B);
         if (inv != null) {
